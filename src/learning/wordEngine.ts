@@ -27,14 +27,34 @@ function shuffle<T>(arr: T[]): T[] {
   return c;
 }
 
-function buildLetterPad(word: string): string[] {
+function buildLetterPad(word: string, padSize = 10): string[] {
   const set = new Set<string>(word.toLowerCase().split(''));
   const pool = ['a', 'e', 'i', 'o', 'u', 'n', 'r', 't', 'l', 'p', 'd', 'c', 'h', 'g', 'v'];
   for (const ch of shuffle(pool)) {
-    if (set.size >= 10) break;
+    if (set.size >= padSize) break;
     set.add(ch);
   }
   return shuffle(Array.from(set)).map((c) => c.toUpperCase());
+}
+
+function getExpectedSpellLetters(word: UnitWord, stage: WordStage): string[] {
+  if (stage === 3 && word.partialMask.length > 0) {
+    return word.partialMask.map((idx) => word.spellTarget[idx].toLowerCase());
+  }
+  return word.spellTarget.toLowerCase().split('');
+}
+
+function getPrefilledSlots(word: UnitWord, stage: WordStage): (string | null)[] | undefined {
+  if (stage !== 3 || word.partialMask.length === 0) return undefined;
+  const blanks = new Set(word.partialMask);
+  return word.spellTarget.split('').map((ch, idx) => (blanks.has(idx) ? null : ch.toUpperCase()));
+}
+
+function buildStageOptions(word: UnitWord, stage: WordStage): string[] {
+  if (stage === 1) return shuffle([word.en, word.distractors[0], word.distractors[1]]);
+  if (stage === 2) return shuffle([word.blankAnswer, word.distractors[0], word.distractors[1]]);
+  if (stage === 3) return buildLetterPad(getExpectedSpellLetters(word, 3).join(''), 8);
+  return buildLetterPad(word.spellTarget, 10);
 }
 
 function editDistance(a: string, b: string): number {
@@ -287,6 +307,7 @@ interface ActiveChallenge {
   kind: 'word' | 'sentence';
   word?: UnitWord;
   secondWord?: UnitWord;
+  secondStage?: WordStage;
   sentence?: UnitSentence;
   stage: WordStage;
   verifyStep: 1 | 2;
@@ -405,16 +426,25 @@ export class ProgressiveWordEngine {
     return { totalStages, maxStages: UNIT5_WORDS.length * 4, masteredWords, weakWords };
   }
 
-  private pickNextWord(preferWeak = false): UnitWord {
+  private pickNextWord(preferWeak = false, maxChapter = 4, excludeWordId?: string): UnitWord {
     const now = Date.now();
-    const scored = UNIT5_WORDS.map((w, idx) => {
+    const eligible = UNIT5_WORDS.filter((w) => w.chapter <= maxChapter);
+    const pool =
+      excludeWordId && eligible.length > 1
+        ? eligible.filter((w) => w.id !== excludeWordId)
+        : eligible.length > 0
+          ? eligible
+          : UNIT5_WORDS;
+
+    const scored = pool.map((w, idx) => {
       const p = this.getProgress(w.id);
       const ageSec = p.lastSeenAt ? (now - p.lastSeenAt) / 1000 : 9999;
-      const cooldownPenalty = ageSec < 12 ? 1000 : 0;
-      const weakBonus = preferWeak && p.mistakes > 0 ? -300 : p.mistakes > 0 ? -120 : 0;
-      const inProgressBonus = p.stage === 2 || p.stage === 3 ? -80 : p.stage === 1 ? -40 + idx * 6 : 40;
-      const reviewBonus = p.stage === 4 && ageSec > 90 ? -60 : 0;
-      return { w, score: cooldownPenalty + weakBonus + inProgressBonus + reviewBonus - Math.min(ageSec, 60) * 0.4 };
+      const cooldownPenalty = ageSec < 10 ? 800 : 0;
+      const weakBonus = preferWeak && p.mistakes > 0 ? -320 : p.mistakes > 0 ? -140 : 0;
+      // Gently lift earlier-chapter words into Stage 3 (Half-Spell) & Stage 4 (Full Spell)
+      const spiralBonus = p.stage === 2 || p.stage === 3 ? -90 : p.stage === 1 ? -50 + idx * 6 : 30;
+      const reviewBonus = p.stage === 4 && ageSec > 75 ? -70 : 0;
+      return { w, score: cooldownPenalty + weakBonus + spiralBonus + reviewBonus - Math.min(ageSec, 60) * 0.45 };
     });
     scored.sort((a, b) => a.score - b.score);
     return scored[0].w;
@@ -424,17 +454,28 @@ export class ProgressiveWordEngine {
     return this.active !== null;
   }
 
+  /**
+   * Gentle 2-word chapter check after studying a Wall Photo:
+   * First meet stays friendly (Stage 1 Listen & Match + Stage 2 Scene Fill with Chinese scaffold);
+   * later replays smoothly scale up into Half-Spell (Stage 3) and Full Spell (Stage 4).
+   */
   public startClueVerify(clueId: string, wordIds: [string, string], rewardLabel: string): void {
     this.clearTimers();
     const wordA = UNIT5_WORDS.find((w) => w.id === wordIds[0]) || UNIT5_WORDS[0];
     const wordB = UNIT5_WORDS.find((w) => w.id === wordIds[1]) || wordA;
+    const progA = this.getProgress(wordA.id);
+    const progB = this.getProgress(wordB.id);
+
+    const stageA: WordStage = progA.stage === 1 ? 1 : progA.stage;
+    const stageB: WordStage = progB.stage === 1 ? 2 : progB.stage;
 
     const challenge: ActiveChallenge = {
       id: `ch_${this.seq++}`,
       kind: 'word',
       word: wordA,
       secondWord: wordB,
-      stage: 2,
+      secondStage: stageB,
+      stage: stageA,
       verifyStep: 1,
       verifyTotal: 2,
       stepTransitioning: false,
@@ -442,7 +483,7 @@ export class ProgressiveWordEngine {
       rewardLabel,
       clueId,
       previewSeconds: 0,
-      options: shuffle([wordA.blankAnswer, wordA.distractors[0], wordA.distractors[1]]),
+      options: buildStageOptions(wordA, stageA),
       typedLetters: [],
       selectedIndices: [],
       usedHint: false,
@@ -453,11 +494,11 @@ export class ProgressiveWordEngine {
       micTranscript: ''
     };
     this.active = challenge;
-    speech.speak(wordA.exampleSentence, 0.82);
+    speech.speak(stageA === 2 ? wordA.exampleSentence : wordA.en, 0.82);
     this.emit();
   }
 
-  public startBoost(rewardType: BoostRewardType, rewardLabel: string, forcedWordId?: string): void {
+  public startBoost(rewardType: BoostRewardType, rewardLabel: string, maxChapter = 4): void {
     this.clearTimers();
 
     if (rewardType === 'final_escape' || rewardType === 'safe') {
@@ -492,23 +533,28 @@ export class ProgressiveWordEngine {
     }
 
     const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost';
-    const forced = forcedWordId ? UNIT5_WORDS.find((w) => w.id === forcedWordId) : undefined;
-    const word = forced || this.pickNextWord(preferWeak);
-    const prog = this.getProgress(word.id);
-    // Two-layer verification on every Learning Ad:
-    // Layer 1 = Meaning & Context sentence fill (with 5s study preview if first time seeing this word!)
-    // Layer 2 = Active Spelling / Speaking of the exact same word!
-    const previewSeconds = prog.stage === 1 ? 5 : 0;
-    const options = shuffle([word.blankAnswer, word.distractors[0], word.distractors[1]]);
+    const wordA = this.pickNextWord(preferWeak, maxChapter);
+    const progA = this.getProgress(wordA.id);
+    const stageA: WordStage = progA.stage;
+
+    // Major Tool Upgrades do a gentle 2-word spiral review (old word stepping up + another unlocked word);
+    // Quick Energy Refill / Guard Slip-Past stays a crisp 1-word progressive step!
+    const isSpiralTwoStep = rewardType === 'tool_boost' && maxChapter >= 1;
+    const wordB = isSpiralTwoStep ? this.pickNextWord(false, maxChapter, wordA.id) : undefined;
+    const stageB: WordStage | undefined = wordB ? this.getProgress(wordB.id).stage : undefined;
+
+    const previewSeconds = stageA === 1 ? 5 : 0;
+    const options = buildStageOptions(wordA, stageA);
 
     const challenge: ActiveChallenge = {
       id: `ch_${this.seq++}`,
       kind: 'word',
-      word,
-      secondWord: word,
-      stage: 2,
+      word: wordA,
+      secondWord: wordB,
+      secondStage: stageB,
+      stage: stageA,
       verifyStep: 1,
-      verifyTotal: 2,
+      verifyTotal: wordB ? 2 : 1,
       stepTransitioning: false,
       rewardType,
       rewardLabel,
@@ -526,7 +572,7 @@ export class ProgressiveWordEngine {
     this.active = challenge;
 
     if (previewSeconds > 0) {
-      speech.speak(`${word.en}. ${word.exampleSentence}`, 0.8);
+      speech.speak(`${wordA.en}. ${wordA.exampleSentence}`, 0.8);
       this.previewTimer = window.setInterval(() => {
         if (this.active !== challenge) {
           this.clearTimers();
@@ -536,12 +582,12 @@ export class ProgressiveWordEngine {
         if (challenge.previewSeconds <= 0) {
           challenge.previewSeconds = 0;
           this.clearTimers();
-          if (challenge.word) speech.speak(challenge.word.exampleSentence, 0.82);
+          if (challenge.word) speech.speak(challenge.word.en, 0.84);
         }
         this.emit();
       }, 1000);
     } else {
-      speech.speak(word.exampleSentence, 0.82);
+      speech.speak(stageA === 2 ? wordA.exampleSentence : wordA.en, 0.82);
     }
 
     this.emit();
@@ -687,16 +733,16 @@ export class ProgressiveWordEngine {
     const ch = this.active;
     if (!ch || ch.solved || ch.stepTransitioning || ch.previewSeconds > 0 || ch.kind !== 'word' || !ch.word) return;
     if (ch.stage < 3) return;
-    const target = ch.word.spellTarget.toLowerCase();
+    const expected = getExpectedSpellLetters(ch.word, ch.stage);
     const nextIdx = ch.typedLetters.length;
-    if (nextIdx >= target.length) return;
+    if (nextIdx >= expected.length) return;
     const c = letter.toLowerCase();
 
-    if (c === target[nextIdx]) {
+    if (c === expected[nextIdx]) {
       ch.typedLetters.push(c.toUpperCase());
       ch.errorFlash = false;
       ch.hintText = undefined;
-      if (ch.typedLetters.length >= target.length) {
+      if (ch.typedLetters.length >= expected.length) {
         this.completeSuccess();
       } else {
         this.emit();
@@ -704,7 +750,7 @@ export class ProgressiveWordEngine {
     } else {
       ch.hadMistake = true;
       ch.errorFlash = true;
-      ch.hintText = `Try another letter! (${ch.word.syllables.replace(/[a-zA-Z]/g, '·')})`;
+      ch.hintText = `Try another letter! (${ch.word.zh} · ${ch.word.syllables})`;
       const p = this.getProgress(ch.word.id);
       p.mistakes += 1;
       this.save();
@@ -729,7 +775,8 @@ export class ProgressiveWordEngine {
     const p = this.getProgress(ch.word.id);
     p.mistakes += 1;
     this.save();
-    const nextChar = ch.word.spellTarget[ch.typedLetters.length];
+    const expected = getExpectedSpellLetters(ch.word, ch.stage);
+    const nextChar = expected[ch.typedLetters.length];
     if (nextChar) this.handleLetter(nextChar);
   }
 
@@ -774,19 +821,19 @@ export class ProgressiveWordEngine {
     const ch = this.active;
     if (!ch || ch.solved || ch.stepTransitioning) return;
 
-    // If Layer 1 of a 2-layer verification just passed, advance cleanly to Layer 2 (Active Spelling / Speaking)!
+    // If Step 1 of a 2-step check just passed, advance cleanly to Step 2 at its gentle progressive stage!
     if (ch.kind === 'word' && ch.verifyStep === 1 && ch.verifyTotal === 2 && ch.secondWord) {
       if (ch.word) {
         this.recordWordProgress(ch.word, ch.hadMistake, ch.usedHint);
       }
       ch.stepTransitioning = true;
       ch.errorFlash = false;
-      ch.verifyNotice = `✓ CHECK 1/2 CLEAR! Now spell "${ch.secondWord.simpleClue}"!`;
+      ch.verifyNotice = `✓ NICE! Step 1/2 Clear! Next word coming up...`;
       if (ch.word) speech.speak(ch.word.en, 0.84);
       this.emit();
 
       const nextWord = ch.secondWord;
-      const nextProg = this.getProgress(nextWord.id);
+      const nextStage: WordStage = ch.secondStage || this.getProgress(nextWord.id).stage;
       this.stepTransitionTimeout = window.setTimeout(() => {
         if (this.active !== ch) return;
         this.stepTransitionTimeout = null;
@@ -794,8 +841,8 @@ export class ProgressiveWordEngine {
         ch.verifyStep = 2;
         ch.verifyNotice = undefined;
         ch.word = nextWord;
-        ch.stage = nextProg.stage >= 4 ? 4 : 3;
-        ch.options = buildLetterPad(nextWord.spellTarget);
+        ch.stage = nextStage;
+        ch.options = buildStageOptions(nextWord, nextStage);
         ch.typedLetters = [];
         ch.selectedIndices = [];
         ch.hadMistake = false;
@@ -804,7 +851,7 @@ export class ProgressiveWordEngine {
         ch.hintText = undefined;
         ch.micListening = false;
         ch.micTranscript = '';
-        speech.speak(nextWord.en, 0.82);
+        speech.speak(nextStage === 2 ? nextWord.exampleSentence : nextWord.en, 0.82);
         this.emit();
       }, 950);
       return;
@@ -880,10 +927,13 @@ export class ProgressiveWordEngine {
         previewActive: false,
         previewSeconds: 0,
         en: ch.sentence.fullSentence,
+        zh: ch.sentence.zh,
         syllables: '',
         phonetic: '',
         clue: ch.sentence.prompt,
         exampleSentence: ch.sentence.fullSentence,
+        exampleZh: ch.sentence.zh,
+        showZh: true,
         prompt: ch.sentence.prompt,
         options: ch.options,
         selectedIndices: [...ch.selectedIndices],
@@ -899,11 +949,13 @@ export class ProgressiveWordEngine {
     }
 
     const w = ch.word!;
+    const showZh = ch.stage <= 2 || ch.hadMistake;
+    const zhSuffix = showZh ? ` (${w.zh})` : '';
     const prompts: Record<WordStage, string> = {
-      1: `CHECK 1/2 · MEANING: ${w.simpleClue}`,
-      2: `CHECK 1/2 · USE IN SCENE: Pick the missing word!`,
-      3: `CHECK 2/2 · SPELL IT! Type or click letters: ${w.simpleClue}`,
-      4: `CHECK 2/2 · SPELL OR SPEAK! Say "${w.en}" or spell it!`
+      1: `LISTEN & MATCH · ${w.zh} · ${w.simpleClue}`,
+      2: `USE IN SCENE · Pick the word for “${w.zh}”!`,
+      3: `HALF SPELL · Fill the 2 missing letters!${zhSuffix}`,
+      4: `MASTER SPELL · Spell or speak the word!${zhSuffix}`
     };
     const hearText =
       ch.previewSeconds > 0
@@ -911,6 +963,8 @@ export class ProgressiveWordEngine {
         : ch.stage === 2
           ? w.exampleSentence
           : w.en;
+    const expectedSpell = ch.stage >= 3 ? getExpectedSpellLetters(w, ch.stage) : undefined;
+    const prefilledSlots = getPrefilledSlots(w, ch.stage);
 
     return {
       challengeId: ch.id,
@@ -924,16 +978,20 @@ export class ProgressiveWordEngine {
       previewActive: ch.previewSeconds > 0,
       previewSeconds: ch.previewSeconds,
       en: w.en,
+      zh: w.zh,
       syllables: w.syllables,
       phonetic: w.phonetic,
       clue: w.simpleClue,
       exampleSentence: w.exampleSentence,
+      exampleZh: w.exampleZh,
+      showZh,
       prompt: prompts[ch.stage],
       sentenceDisplay: ch.stage === 2 ? w.blankSentence : undefined,
       options: ch.options,
       typedLetters: ch.stage >= 3 ? [...ch.typedLetters] : undefined,
+      prefilledSlots,
       syllableBreaks: ch.stage >= 3 ? w.syllableBreaks : undefined,
-      targetLength: ch.stage >= 3 ? w.spellTarget.length : undefined,
+      targetLength: expectedSpell ? expectedSpell.length : undefined,
       canSpeakMic: ch.stage === 4 && speech.supportsMic(),
       micListening: ch.micListening,
       micTranscript: ch.micTranscript,

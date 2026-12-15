@@ -298,7 +298,12 @@ function renderWordPad(ch: WordChallengePayload): void {
   wpGrid.style.gridTemplateColumns = isSpell ? 'repeat(5, 1fr)' : 'repeat(2, 1fr)';
 
   wpPrompt.textContent = ch.prompt;
-  if (isSpell) {
+  if (isSpell && ch.prefilledSlots) {
+    let cursor = 0;
+    wpPreview.textContent = ch.prefilledSlots
+      .map((pre) => (pre !== null ? pre : ch.typedLetters?.[cursor++] || '_'))
+      .join(' ');
+  } else if (isSpell) {
     const out: string[] = [];
     for (let i = 0; i < (ch.targetLength || 0); i++) out.push(ch.typedLetters?.[i] || '_');
     wpPreview.textContent = out.join(' ');

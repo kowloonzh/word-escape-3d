@@ -25,14 +25,20 @@ export interface WordChallengePayload {
   previewActive: boolean;
   previewSeconds: number;
   en: string;
+  zh?: string;
   syllables: string;
   phonetic: string;
   clue: string;
   exampleSentence: string;
+  exampleZh?: string;
+  /** Whether Chinese scaffold should be shown (Stage 1-2 yes; fades out in Stage 3-4!) */
+  showZh?: boolean;
   prompt: string;
   sentenceDisplay?: string;
   options: string[];
   typedLetters?: string[];
+  /** Stage 3 Half-Spell: pre-filled letters (string) vs missing slots (null) */
+  prefilledSlots?: (string | null)[];
   syllableBreaks?: number[];
   selectedIndices?: number[];
   targetLength?: number;

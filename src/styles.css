@@ -1371,3 +1371,24 @@ body,
   background: rgba(22, 101, 52, 0.45);
   color: #86efac;
 }
+
+/* Pre-filled cyan letters for Stage 3 Half-Spell bridge */
+.wm-slot.prefilled {
+  background: rgba(14, 116, 144, 0.35);
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.clue-zh {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fde047;
+  margin-left: 6px;
+}
+
+.clue-sentence-zh {
+  font-size: 15px;
+  font-weight: 700;
+  color: #93c5fd;
+  margin-top: 4px;
+}

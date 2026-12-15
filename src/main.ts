@@ -177,14 +177,14 @@ function clearEyeTimer(): void {
   }
 }
 
-function openWordBoost(rewardType: BoostRewardType, label: string, forcedWordId?: string): void {
+function openWordBoost(rewardType: BoostRewardType, label: string, maxChapter?: number): void {
   if (!world) return;
   screenShop.classList.add('hidden');
   screenClue.classList.add('hidden');
   screenBusted.classList.add('hidden');
   activeClue = null;
   world.setScreen('word_boost');
-  wordEngine.startBoost(rewardType, label, forcedWordId);
+  wordEngine.startBoost(rewardType, label, maxChapter ?? world.getUnlockedChapter());
 }
 
 function openWallClue(clue: WallClueDef): void {
@@ -192,17 +192,17 @@ function openWallClue(clue: WallClueDef): void {
   clueOpenedAt = performance.now();
   const alreadyVerified = Boolean(world?.state.verifiedClues.includes(clue.id));
 
-  clueLessonBadge.textContent = `🖼️ ${clue.lesson.toUpperCase()} WALL PHOTO`;
+  clueLessonBadge.textContent = `🖼️ CHAPTER ${clue.chapter} · ${clue.lesson.toUpperCase()}`;
   clueStatusBadge.textContent = alreadyVerified
     ? '✅ VERIFIED CLUE · REVIEW MODE'
-    : '⏸️ STUDY FIRST → 2-STEP CHECK';
+    : '⏸️ STEP 1: LISTEN & LEARN → QUICK CHECK';
   clueStatusBadge.className = alreadyVerified ? 'badge green' : 'badge cyan';
   clueImg.src = clue.imageUrl;
-  clueSentence.textContent = `“${clue.sentence}”`;
+  clueSentence.innerHTML = `“${clue.sentence}”<div class="clue-sentence-zh">${clue.sentenceZh}</div>`;
   clueTip.textContent = alreadyVerified
-    ? '✓ You already verified this clue! Tap any word to listen again.'
-    : `${clue.tip} · Tap both words, then click Check Clue!`;
-  btnClueDone.textContent = alreadyVerified ? '✓ BACK TO ROOM' : '⚡ CHECK CLUE (2 STEPS) →';
+    ? '✓ You already learned this chapter! Tap any word to listen again.'
+    : clue.tip;
+  btnClueDone.textContent = alreadyVerified ? '✓ BACK TO ROOM' : '⚡ TRY 2 QUICK QUESTIONS →';
 
   clueWordsRow.innerHTML = '';
   for (const wid of clue.wordIds) {
@@ -211,7 +211,7 @@ function openWallClue(clue: WallClueDef): void {
     const btn = document.createElement('button');
     btn.className = 'clue-word-btn';
     btn.innerHTML = `
-      <div class="clue-word-title">🔊 ${w.emoji} ${w.en}</div>
+      <div class="clue-word-title">🔊 ${w.emoji} ${w.en} <span class="clue-zh">${w.zh}</span></div>
       <div class="clue-word-sub">${w.syllables} · ${w.simpleClue}</div>
     `;
     btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.8));
@@ -337,8 +337,8 @@ try {
     onInspectClue: (clue) => {
       openWallClue(clue);
     },
-    onTriggerWordBoost: (rewardType, label, forcedWordId) => {
-      openWordBoost(rewardType, label, forcedWordId);
+    onTriggerWordBoost: (rewardType, label, maxChapter) => {
+      openWordBoost(rewardType, label, maxChapter);
     },
     onCaughtByGuard: () => {
       bustedPending = true;
@@ -407,10 +407,13 @@ function renderHud(st: EscapeState): void {
   if (st.interactPrompt) interactCallout.textContent = st.interactPrompt;
 
   const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
+  const curClue = WALL_CLUES[curLayer];
+  const curClueDone = st.verifiedClues.includes(curClue.id);
   const showCrit =
     st.screen === 'playing' &&
     st.interactTarget === 'tunnel' &&
     st.tunnelPercent < 100 &&
+    curClueDone &&
     st.toolLevel >= curLayer + 1;
   critBarWrap.classList.toggle('hidden', !showCrit);
   if (showCrit) critNeedle.style.left = `${st.digCritPhase * 100}%`;
@@ -430,35 +433,35 @@ function renderHud(st: EscapeState): void {
     dialogueBanner.style.borderColor = st.dialogueAccent;
   }
 
-  // Always-visible 4-Link Interlocked Escape Roadmap
-  const cluesCount = st.verifiedClues.length;
-  const s1Done = cluesCount >= WALL_CLUES.length;
-  const s2Done = st.hasFlightPass;
-  const s3Done = st.tunnelPercent >= 100;
-  const readyExit = s1Done && s2Done && s3Done;
+  // Always-visible 4-Chapter Gradual Escape Roadmap (only 2 new words per chapter!)
+  const ch1Done = st.tunnelPercent >= 25;
+  const ch2Done = st.tunnelPercent >= 50;
+  const ch3Done = st.tunnelPercent >= 75;
+  const ch4Done = st.tunnelPercent >= 100 && st.hasFlightPass;
+  const readyExit = st.tunnelPercent >= 100 && st.hasFlightPass && st.verifiedClues.length >= WALL_CLUES.length;
 
-  gStep1.className = s1Done ? 'gstep done' : 'gstep active';
-  gStep1.textContent = s1Done ? '✓ 1. Photos 4/4' : `1. Photos ${cluesCount}/4`;
-  gStep2.className = s2Done ? 'gstep done' : s1Done ? 'gstep active' : 'gstep';
-  gStep2.textContent = s2Done ? '✓ 2. Safe Pass' : '2. Safe Pass';
-  gStep3.className = s3Done ? 'gstep done' : s2Done ? 'gstep active' : 'gstep';
-  gStep3.textContent = s3Done ? '✓ 3. Dig 100%' : `3. Dig ${Math.floor(st.tunnelPercent)}%`;
-  gStep4.className = readyExit ? 'gstep active' : 'gstep';
-  gStep4.textContent = '4. Fly Out!';
+  gStep1.className = ch1Done ? 'gstep done' : 'gstep active';
+  gStep1.textContent = ch1Done ? '✓ Ch.1' : 'Ch.1 (0–25%)';
+  gStep2.className = ch2Done ? 'gstep done' : ch1Done ? 'gstep active' : 'gstep';
+  gStep2.textContent = ch2Done ? '✓ Ch.2' : 'Ch.2 (25–50%)';
+  gStep3.className = ch3Done ? 'gstep done' : ch2Done ? 'gstep active' : 'gstep';
+  gStep3.textContent = ch3Done ? '✓ Ch.3' : 'Ch.3 (50–75%)';
+  gStep4.className = ch4Done ? 'gstep done' : ch3Done ? 'gstep active' : 'gstep';
+  gStep4.textContent = readyExit ? '🚀 Fly Out!' : 'Ch.4 + Safe';
   goalCard.classList.toggle('ready-exit', readyExit);
 
-  const nextClue = WALL_CLUES.find((c) => !st.verifiedClues.includes(c.id));
-  const needUpgrade = st.toolLevel > 0 && !s3Done && st.toolLevel < curLayer + 1;
+  const needChapterClue = st.tunnelPercent < 100 && !curClueDone;
+  const needUpgrade = st.toolLevel > 0 && st.tunnelPercent < 100 && !needChapterClue && st.toolLevel < curLayer + 1;
 
-  if (nextClue) {
-    goalNow.textContent = `🖼️ Follow the BLUE beacon → Check ${nextClue.lesson} Wall Photo (${cluesCount}/4)!`;
-  } else if (!s2Done) {
-    goalNow.textContent = '🔐 Follow the GOLD beacon (Right Back) → Open Wall Safe for ✈️ Plane Pass!';
+  if (needChapterClue) {
+    goalNow.textContent = `🖼️ Chapter ${curClue.chapter}: Follow BLUE beacon → Learn ${curClue.lesson} (${curClue.wordsLabel})!`;
   } else if (st.toolLevel === 0) {
     goalNow.textContent = '🛏️ Look LEFT at the Bed → Click / [F] to get your Small Spoon!';
   } else if (needUpgrade) {
     const nextTool = TOOLS[curLayer + 1];
-    goalNow.textContent = `🛠️ Hard layer! Click TOOL DESK (Right) → Learn 1 word for FREE ${nextTool.name}!`;
+    goalNow.textContent = `🛠️ Click TOOL DESK (Right) → Review words for FREE ${nextTool.name}!`;
+  } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
+    goalNow.textContent = '🔐 Follow GOLD beacon (Right Back) → Open Wall Safe for ✈️ Plane Pass!';
   } else if (readyExit) {
     goalNow.textContent = st.rugOpen
       ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
@@ -466,7 +469,8 @@ function renderHud(st: EscapeState): void {
   } else if (!st.rugOpen) {
     goalNow.textContent = '🧶 Click the Panda Rug (or press [R]) to open the secret hole!';
   } else {
-    goalNow.textContent = `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% / 100%)`;
+    const nextTarget = (curLayer + 1) * 25;
+    goalNow.textContent = `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
   }
 }
 
@@ -481,15 +485,21 @@ function renderWordModal(p: WordChallengePayload | null): void {
   wordModal.classList.toggle('solved', Boolean(p.solved));
 
   wmRewardBadge.textContent = p.rewardLabel;
+  const stageBadgeLabels: Record<number, string> = {
+    1: 'LEVEL 1/4 · 初见听辨',
+    2: 'LEVEL 2/4 · 语境选词',
+    3: 'LEVEL 3/4 · 补缺字母',
+    4: 'LEVEL 4/4 · 独立全拼'
+  };
+  const stepPrefix = p.verifyTotal === 2 ? `(${p.verifyStep}/2) ` : '';
   if (p.solved) {
     wmStageBadge.textContent = '✓ AWESOME! UNLOCKED!';
   } else if (p.verifyNotice) {
     wmStageBadge.textContent = '✓ STEP 1/2 CLEAR!';
-  } else if (p.verifyTotal === 2) {
-    wmStageBadge.textContent =
-      p.verifyStep === 1 ? 'CHECK 1 / 2 · MEANING' : 'CHECK 2 / 2 · SPELLING';
+  } else if (p.selectedIndices) {
+    wmStageBadge.textContent = '⭐ 整句运用 CHALLENGE';
   } else {
-    wmStageBadge.textContent = 'SENTENCE CHALLENGE';
+    wmStageBadge.textContent = `${stepPrefix}${stageBadgeLabels[p.stage] || 'UNIT 5'}`;
   }
   if (wmSceneImg.getAttribute('src') !== p.imageUrl) wmSceneImg.src = p.imageUrl;
   wmLessonTag.textContent = `${p.emoji} ${p.lesson}`;
@@ -499,22 +509,28 @@ function renderWordModal(p: WordChallengePayload | null): void {
 
   if (p.previewActive) {
     wmPreviewTimer.textContent = `👀 LOOK & LISTEN! ${p.previewSeconds}s...`;
-    wmPreviewWord.textContent = p.en;
+    wmPreviewWord.textContent = p.zh ? `${p.en} · ${p.zh}` : p.en;
     wmPreviewSyllables.textContent = `${p.syllables}  ·  ${p.phonetic}`;
     wmPreviewClue.textContent = p.clue;
-    wmPreviewExample.textContent = `“${p.exampleSentence}”`;
+    wmPreviewExample.textContent = p.exampleZh
+      ? `“${p.exampleSentence}” (${p.exampleZh})`
+      : `“${p.exampleSentence}”`;
     return;
   }
 
   wmPrompt.textContent = p.solved
-    ? `✓ GREAT JOB! "${p.en}"`
+    ? `✓ GREAT JOB! ${p.en}${p.zh ? ` (${p.zh})` : ''}`
     : p.verifyNotice
       ? p.verifyNotice
       : p.prompt;
   const showSentenceBox = Boolean(p.sentenceDisplay) || Boolean(p.solved && p.exampleSentence);
   wmSentence.classList.toggle('hidden', !showSentenceBox);
   if (showSentenceBox) {
-    wmSentence.textContent = p.solved ? `🔊 “${p.exampleSentence}”` : p.sentenceDisplay || '';
+    if (p.solved) {
+      wmSentence.textContent = `🔊 “${p.exampleSentence}”${p.exampleZh ? ` · ${p.exampleZh}` : ''}`;
+    } else {
+      wmSentence.textContent = p.sentenceDisplay || '';
+    }
   }
 
   const isSpell = Boolean(p.typedLetters);
@@ -525,26 +541,49 @@ function renderWordModal(p: WordChallengePayload | null): void {
 
   if (isSpell || isSentence) {
     wmSlots.innerHTML = '';
-    const len = p.targetLength || 0;
     const breaks = new Set(p.syllableBreaks || []);
-    for (let i = 0; i < len; i++) {
-      if (isSpell && breaks.has(i)) {
-        const dot = document.createElement('div');
-        dot.className = 'wm-syllable-dot';
-        dot.textContent = '·';
-        wmSlots.appendChild(dot);
+    if (isSpell && p.prefilledSlots) {
+      // Stage 3 Half-Spell: show prefilled cyan letters + 2 glowing gold missing slots!
+      let typedCursor = 0;
+      p.prefilledSlots.forEach((preChar, i) => {
+        if (breaks.has(i)) {
+          const dot = document.createElement('div');
+          dot.className = 'wm-syllable-dot';
+          dot.textContent = '·';
+          wmSlots.appendChild(dot);
+        }
+        const div = document.createElement('div');
+        if (preChar !== null) {
+          div.className = 'wm-slot prefilled';
+          div.textContent = preChar;
+        } else {
+          const ch = p.typedLetters?.[typedCursor++];
+          div.className = ch ? 'wm-slot filled' : 'wm-slot empty';
+          div.textContent = ch || '_';
+        }
+        wmSlots.appendChild(div);
+      });
+    } else {
+      const len = p.targetLength || 0;
+      for (let i = 0; i < len; i++) {
+        if (isSpell && breaks.has(i)) {
+          const dot = document.createElement('div');
+          dot.className = 'wm-syllable-dot';
+          dot.textContent = '·';
+          wmSlots.appendChild(dot);
+        }
+        const div = document.createElement('div');
+        if (isSpell) {
+          const ch = p.typedLetters?.[i];
+          div.className = ch ? 'wm-slot filled' : 'wm-slot empty';
+          div.textContent = ch || '_';
+        } else {
+          const idx = p.selectedIndices?.[i];
+          div.className = idx !== undefined ? 'wm-slot filled' : 'wm-slot empty';
+          div.textContent = idx !== undefined ? p.options[idx] : `${i + 1}`;
+        }
+        wmSlots.appendChild(div);
       }
-      const div = document.createElement('div');
-      if (isSpell) {
-        const ch = p.typedLetters?.[i];
-        div.className = ch ? 'wm-slot filled' : 'wm-slot empty';
-        div.textContent = ch || '_';
-      } else {
-        const idx = p.selectedIndices?.[i];
-        div.className = idx !== undefined ? 'wm-slot filled' : 'wm-slot empty';
-        div.textContent = idx !== undefined ? p.options[idx] : `${i + 1}`;
-      }
-      wmSlots.appendChild(div);
     }
   }
 
@@ -590,21 +629,38 @@ function renderShop(): void {
     shopToolDesc.textContent = 'Look under your Bed on the left to grab the Small Spoon first.';
     btnFreeTool.textContent = '🔒 CHECK UNDER THE BED FIRST';
     btnFreeTool.disabled = true;
+    return;
+  }
+  const nextTool = TOOLS[st.toolLevel + 1];
+  if (!nextTool) {
+    shopToolIcon.textContent = '⚡';
+    shopToolTitle.textContent = 'MAX TOOL: Super Laser Drill!';
+    shopToolDesc.textContent = 'You already unlocked the strongest drill! Go dig to 100%!';
+    btnFreeTool.textContent = '✓ ALL TOOLS UNLOCKED';
+    btnFreeTool.disabled = true;
+    return;
+  }
+
+  const requiredClue = WALL_CLUES[nextTool.level - 1];
+  const unlockedChapter = world.getUnlockedChapter();
+  if (unlockedChapter < nextTool.level) {
+    shopToolIcon.textContent = nextTool.emoji;
+    shopToolTitle.textContent = `Locked: ${nextTool.name}`;
+    shopToolDesc.textContent = `Dig the tunnel to ${(nextTool.level - 1) * 25}% to unlock Chapter ${nextTool.level}!`;
+    btnFreeTool.textContent = `🔒 DIG TO ${(nextTool.level - 1) * 25}% FIRST`;
+    btnFreeTool.disabled = true;
+  } else if (requiredClue && !st.verifiedClues.includes(requiredClue.id)) {
+    shopToolIcon.textContent = '🖼️';
+    shopToolTitle.textContent = `Learn ${requiredClue.lesson} First!`;
+    shopToolDesc.textContent = `Click the ${requiredClue.lesson} Wall Photo (${requiredClue.wordsLabel}) first, then get ${nextTool.name} FREE!`;
+    btnFreeTool.textContent = `🖼️ CHECK ${requiredClue.lesson.toUpperCase()} PHOTO FIRST`;
+    btnFreeTool.disabled = true;
   } else {
-    const nextTool = TOOLS[st.toolLevel + 1];
-    if (nextTool) {
-      shopToolIcon.textContent = nextTool.emoji;
-      shopToolTitle.textContent = `Next Tool: ${nextTool.name}`;
-      shopToolDesc.textContent = nextTool.desc;
-      btnFreeTool.textContent = `⚡ LEARN 1 WORD (2 STEPS) → GET ${nextTool.name.toUpperCase()} FREE!`;
-      btnFreeTool.disabled = false;
-    } else {
-      shopToolIcon.textContent = '⚡';
-      shopToolTitle.textContent = 'MAX TOOL: Super Laser Drill!';
-      shopToolDesc.textContent = 'You already unlocked the strongest drill! Go dig to 100%!';
-      btnFreeTool.textContent = '✓ ALL TOOLS UNLOCKED';
-      btnFreeTool.disabled = true;
-    }
+    shopToolIcon.textContent = nextTool.emoji;
+    shopToolTitle.textContent = `Free Upgrade: ${nextTool.name}`;
+    shopToolDesc.textContent = nextTool.desc;
+    btnFreeTool.textContent = `⚡ REVIEW WORDS → GET ${nextTool.name.toUpperCase()} FREE!`;
+    btnFreeTool.disabled = false;
   }
 }
 
@@ -613,15 +669,15 @@ function renderWordBook(): void {
   grid.innerHTML = '';
   for (const w of UNIT5_WORDS) {
     const p = wordEngine.getProgress(w.id);
-    const stageBadge = p.masteredCount > 0 ? '🏆 MASTERED' : `Stage ${p.stage}/4`;
+    const stageBadge = p.masteredCount > 0 ? '🏆 MASTERED' : `Lv.${p.stage}/4`;
     const btn = document.createElement('button');
     btn.className = 'wb-card';
     btn.innerHTML = `
       <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
       <div>
-        <div><span class="wb-en">🔊 ${w.en}</span><span class="wb-stage">${stageBadge}</span></div>
+        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage">${stageBadge}</span></div>
         <div class="wb-clue">${w.syllables} · ${w.simpleClue}</div>
-        <div class="wb-ex">“${w.exampleSentence}”</div>
+        <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
       </div>
     `;
     btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.88));
@@ -635,15 +691,15 @@ function renderVictory(): void {
   for (const w of UNIT5_WORDS) {
     const p = wordEngine.getProgress(w.id);
     const status =
-      p.masteredCount > 0 ? '🏆 MASTERED' : p.mistakes > 0 ? `🎯 Stage ${p.stage}/4 (Practice)` : `⭐ Stage ${p.stage}/4`;
+      p.masteredCount > 0 ? '🏆 MASTERED' : p.mistakes > 0 ? `🎯 Lv.${p.stage}/4 (Practice)` : `⭐ Lv.${p.stage}/4`;
     const btn = document.createElement('button');
     btn.className = 'wb-card';
     btn.innerHTML = `
       <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
       <div>
-        <div><span class="wb-en">🔊 ${w.en}</span><span class="wb-stage">${status}</span></div>
+        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage">${status}</span></div>
         <div class="wb-clue">${w.simpleClue}</div>
-        <div class="wb-ex">“${w.exampleSentence}”</div>
+        <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
       </div>
     `;
     btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.88));
@@ -783,9 +839,16 @@ document.getElementById('btn-clue-hear')!.addEventListener('click', () => {
   if (activeClue) speech.speak(activeClue.sentence, 0.8);
 });
 btnFreeTool.addEventListener('click', () => {
-  if (world && world.state.toolLevel >= 1 && world.state.toolLevel < TOOLS.length - 1) {
-    const next = TOOLS[world.state.toolLevel + 1];
-    openWordBoost('tool_boost', `⛏️ FREE ${next.name.toUpperCase()} (2-STEP CHECK)`);
+  if (!world) return;
+  const next = TOOLS[world.state.toolLevel + 1];
+  if (!next) return;
+  const requiredClue = WALL_CLUES[next.level - 1];
+  if (
+    world.state.toolLevel >= 1 &&
+    world.getUnlockedChapter() >= next.level &&
+    (!requiredClue || world.state.verifiedClues.includes(requiredClue.id))
+  ) {
+    openWordBoost('tool_boost', `⛏️ FREE ${next.name.toUpperCase()}!`, world.getUnlockedChapter());
   }
 });
 document.getElementById('btn-shop-energy')!.addEventListener('click', () => {

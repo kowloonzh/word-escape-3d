@@ -43,11 +43,14 @@ export interface LootItem {
 
 export interface WallClueDef {
   id: string;
+  chapter: 1 | 2 | 3 | 4;
+  unlockAtPercent: number;
   lesson: string;
   imageUrl: string;
   wordIds: [string, string];
   wordsLabel: string;
   sentence: string;
+  sentenceZh: string;
   accentColor: string;
   tip: string;
 }
@@ -55,43 +58,55 @@ export interface WallClueDef {
 export const WALL_CLUES: WallClueDef[] = [
   {
     id: 'clue_l15',
+    chapter: 1,
+    unlockAtPercent: 0,
     lesson: 'Lesson 15',
     imageUrl: '/art/scene-panda.jpg',
     wordIds: ['panda', 'chengdu'],
     wordsLabel: 'panda · Chengdu',
     sentence: 'We will see the pandas in Chengdu.',
+    sentenceZh: '我们将在成都看熊猫。',
     accentColor: '#4ade80',
-    tip: 'Remember: panda = cute bear, Chengdu = panda city!'
+    tip: 'panda = 熊猫，Chengdu = 成都！点上方单词听发音，再做 2 道小练习。'
   },
   {
     id: 'clue_l16',
+    chapter: 2,
+    unlockAtPercent: 25,
     lesson: 'Lesson 16',
     imageUrl: '/art/scene-plane.jpg',
     wordIds: ['there', 'plane'],
     wordsLabel: 'there · plane',
     sentence: 'Are we going there by plane?',
+    sentenceZh: '我们坐飞机去那里吗？',
     accentColor: '#38bdf8',
-    tip: 'Ask your friend: Are we going there by plane?'
+    tip: 'there = 去那里，plane = 飞机！学完即可去工具台免费领铁铲！'
   },
   {
     id: 'clue_l17',
+    chapter: 3,
+    unlockAtPercent: 50,
     lesson: 'Lesson 17',
     imageUrl: '/art/scene-trip.jpg',
     wordIds: ['trip', 'around'],
     wordsLabel: 'trip · around',
     sentence: 'We will have a one-day trip around Chengdu.',
+    sentenceZh: '我们将在成都进行一次一日游。',
     accentColor: '#fbbf24',
-    tip: 'A one-day trip around Chengdu is so fun!'
+    tip: 'trip = 旅行，around = 围绕/游览各处！学完即可去工具台免费领金镐！'
   },
   {
     id: 'clue_l18',
+    chapter: 4,
+    unlockAtPercent: 75,
     lesson: 'Lesson 18',
     imageUrl: '/art/scene-plan.jpg',
     wordIds: ['travel', 'plan'],
     wordsLabel: 'travel · plan',
     sentence: 'What a nice travel plan!',
+    sentenceZh: '多棒的旅行计划啊！',
     accentColor: '#f472b6',
-    tip: 'Use this sentence when your tunnel hits 100%!'
+    tip: 'travel = 旅行，plan = 计划！学完即可领激光钻挖穿 100%！'
   }
 ];
 
@@ -265,7 +280,7 @@ export interface WorldCallbacks {
   onStateChange: (state: EscapeState) => void;
   onOpenShop: () => void;
   onInspectClue: (clue: WallClueDef) => void;
-  onTriggerWordBoost: (rewardType: BoostRewardType, label: string, forcedWordId?: string) => void;
+  onTriggerWordBoost: (rewardType: BoostRewardType, label: string, maxChapter?: number) => void;
   onCaughtByGuard: () => void;
   onEscapeVictory: () => void;
 }
@@ -649,10 +664,13 @@ export class EscapeWorld3D {
         hitMeshes: [clueMesh],
         outline: clueOutline,
         getPrompt: () => {
+          if (this.state.tunnelPercent < cp.clue.unlockAtPercent) {
+            return `🔒 ${cp.clue.lesson} Photo unlocks at ${cp.clue.unlockAtPercent}% Tunnel!`;
+          }
           const done = this.state.verifiedClues.includes(cp.clue.id);
           return done
             ? `✅ [F / Click] Review ${cp.clue.lesson} Photo (${cp.clue.wordsLabel})`
-            : `🖼️ [F / Click] Study & Check ${cp.clue.lesson} Clue (${cp.clue.wordsLabel})`;
+            : `🖼️ [F / Click] Chapter ${cp.clue.chapter}: Learn ${cp.clue.lesson} (${cp.clue.wordsLabel})`;
         }
       });
     }
@@ -815,6 +833,10 @@ export class EscapeWorld3D {
         }
         if (this.state.toolLevel === 0) return '⚠️ Look LEFT at the Bed to get Small Spoon first!';
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+        const chapterClue = WALL_CLUES[layer];
+        if (!this.state.verifiedClues.includes(chapterClue.id)) {
+          return `🖼️ Check the ${chapterClue.lesson} Wall Photo first to dig Layer ${layer + 1}!`;
+        }
         const neededTool = layer + 1;
         if (this.state.toolLevel < neededTool) {
           return `🧱 Too hard! Go to TOOL DESK (Right) for FREE ${TOOLS[neededTool].name}!`;
@@ -935,9 +957,8 @@ export class EscapeWorld3D {
       outline: safeOutline,
       getPrompt: () => {
         if (this.state.safeCracked) return null;
-        const done = this.state.verifiedClues.length;
-        if (done < WALL_CLUES.length) {
-          return `🔒 Wall Safe Locked! Check all 4 Wall Photos first (${done}/${WALL_CLUES.length})`;
+        if (this.state.tunnelPercent < 100 || this.state.verifiedClues.length < WALL_CLUES.length) {
+          return `🔒 Wall Safe unlocks at 100% Tunnel (Photos ${this.state.verifiedClues.length}/4 · Tunnel ${Math.floor(this.state.tunnelPercent)}%)`;
         }
         return '🔐 [F / Click] Unlock Wall Safe → Get ✈️ Chengdu Plane Pass!';
       }
@@ -1284,10 +1305,10 @@ export class EscapeWorld3D {
       digCritPhase: 0,
       interactTarget: null,
       interactPrompt: null,
-      toastText: 'Step 1: Look at the 4 Wall Photos (follow the glowing beacon!) to collect clues!',
+      toastText: 'Chapter 1: Click the Lesson 15 Panda Photo on the left wall (follow the blue beacon)!',
       toastColor: '#38bdf8',
-      dialogueSpeaker: '🐼 Mission · Lesson 15',
-      dialogueText: 'Check all 4 Wall Photos → Open Safe for Plane Pass → Dig 100% → Fly to Chengdu!',
+      dialogueSpeaker: '🐼 Chapter 1 · Lesson 15',
+      dialogueText: 'Start easy! Learn 2 words (panda · Chengdu), grab the Spoon, and dig to 25%!',
       dialogueAccent: '#4ade80'
     };
     this.toastTimer = 5.5;
@@ -1399,6 +1420,15 @@ export class EscapeWorld3D {
 
     const wallClue = WALL_CLUES.find((c) => c.id === target);
     if (wallClue) {
+      if (this.state.tunnelPercent < wallClue.unlockAtPercent) {
+        sfx.playError();
+        this.showToast(
+          `🔒 Dig the tunnel to ${wallClue.unlockAtPercent}% to unlock ${wallClue.lesson}!`,
+          '#fb923c',
+          4.0
+        );
+        return;
+      }
       this.setScreen('clue');
       this.callbacks.onInspectClue(wallClue);
       return;
@@ -1437,27 +1467,41 @@ export class EscapeWorld3D {
     }
 
     if (target === 'safe' && !this.state.safeCracked) {
-      if (this.state.verifiedClues.length < WALL_CLUES.length) {
+      if (this.state.tunnelPercent < 100 || this.state.verifiedClues.length < WALL_CLUES.length) {
         sfx.playError();
         this.showToast(
-          `🔒 Safe Locked! Verify all 4 Wall Photos first (${this.state.verifiedClues.length}/${WALL_CLUES.length})!`,
+          `🔒 Dig to 100% & finish all 4 Chapters first! (Photos ${this.state.verifiedClues.length}/4 · Tunnel ${Math.floor(this.state.tunnelPercent)}%)`,
           '#fb923c',
           4.5
         );
         return;
       }
-      this.callbacks.onTriggerWordBoost('safe', '🔐 UNLOCK WALL SAFE → ✈️ CHENGDU PLANE PASS!');
+      this.callbacks.onTriggerWordBoost('safe', '🔐 UNLOCK WALL SAFE → ✈️ CHENGDU PLANE PASS!', 4);
       return;
     }
   }
 
+  public getUnlockedChapter(): number {
+    return Math.min(4, Math.floor(this.state.tunnelPercent / 25) + 1);
+  }
+
   private performDig(): void {
-    if (this.state.toolLevel === 0) {
-      this.showToast('Look LEFT at the Bed to get your Small Spoon first!', '#fbbf24', 3.5);
-      return;
-    }
     const prevPercent = this.state.tunnelPercent;
     const layer = Math.min(3, Math.floor(prevPercent / 25));
+    const chapterClue = WALL_CLUES[layer];
+    if (!this.state.verifiedClues.includes(chapterClue.id)) {
+      sfx.playError();
+      this.showToast(
+        `🖼️ First check the ${chapterClue.lesson} Wall Photo (follow the blue beacon) to learn 2 new words!`,
+        '#38bdf8',
+        4.6
+      );
+      return;
+    }
+    if (this.state.toolLevel === 0) {
+      this.showToast('🛏️ Look LEFT at the Bed to get your Small Spoon first!', '#fbbf24', 3.8);
+      return;
+    }
     const neededTool = layer + 1;
     if (this.state.toolLevel < neededTool) {
       sfx.playError();
@@ -1468,8 +1512,8 @@ export class EscapeWorld3D {
         5.0
       );
       this.showDialogue(
-        '🛠️ Need Stronger Tool!',
-        `Click the FREE TOOL DESK on the right and pass 1 English word check for ${next.name}!`,
+        '🛠️ Free Tool Upgrade!',
+        `Click the FREE TOOL DESK on the right to get ${next.name} by reviewing your English words!`,
         '#fbbf24',
         5.5
       );
@@ -1484,8 +1528,8 @@ export class EscapeWorld3D {
     const tool = TOOLS[this.state.toolLevel];
     if (this.state.energy < tool.energyCost) {
       sfx.playError();
-      this.showToast('Out of Energy! Pass 1 English Word Check for FREE FULL ENERGY!', '#fb923c', 3.5);
-      this.callbacks.onTriggerWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP WORD CHECK)');
+      this.showToast('Out of Energy! Quick 1-word check for FREE FULL ENERGY!', '#fb923c', 3.5);
+      this.callbacks.onTriggerWordBoost('energy', '⚡ FREE FULL ENERGY!', this.getUnlockedChapter());
       return;
     }
 
@@ -1527,20 +1571,16 @@ export class EscapeWorld3D {
         this.showDialogue(chap.clearSpeaker, chap.clearLine, '#fde047', 6.5);
         speech.speak(chap.clearSpeak, 0.82);
         if (reachedTier < 4) {
-          const nextTool = TOOLS[reachedTier + 1];
-          if (nextTool && this.state.toolLevel < nextTool.level) {
-            this.showToast(
-              `🎉 Layer ${reachedTier} Clear! Visit TOOL DESK (Right) for FREE ${nextTool.name}!`,
-              '#34d399',
-              5.5
-            );
-          }
+          const nextClue = WALL_CLUES[reachedTier];
+          this.showToast(
+            `🎉 Chapter ${reachedTier + 1} Unlocked! Check the ${nextClue.lesson} Wall Photo (${nextClue.wordsLabel})!`,
+            '#38bdf8',
+            5.5
+          );
         } else {
           this.showToast(
-            this.state.hasFlightPass
-              ? '🚀 TUNNEL 100% & PLANE PASS READY! Click the green tunnel to FLY TO CHENGDU!'
-              : '🎉 TUNNEL 100%! Open the Wall Safe to get your Plane Pass!',
-            '#34d399',
+            '🎉 TUNNEL 100%! Now open the Wall Safe (Right Back) for your Chengdu Plane Pass!',
+            '#4ade80',
             5.5
           );
         }
@@ -1599,17 +1639,19 @@ export class EscapeWorld3D {
         const frame = this.clueVerifiedFrames.get(clueId);
         if (frame) frame.visible = true;
       }
+      const clue = WALL_CLUES.find((c) => c.id === clueId);
       const count = this.state.verifiedClues.length;
-      if (count >= WALL_CLUES.length) {
-        this.showToast(`🎉 ALL 4 WALL CLUES VERIFIED! Now open the Wall Safe for your Plane Pass!`, '#4ade80', 5.5);
-        this.showDialogue(
-          '🔐 Wall Safe Unlocked!',
-          'Great job on all 4 photos! Walk to the Wall Safe (Right Back) to get your Chengdu Plane Pass!',
+      if (clue && clue.chapter === 1 && this.state.toolLevel === 0) {
+        this.showToast(`✅ Chapter 1 Clear! Now grab the Small Spoon under the Bed (Left)!`, '#4ade80', 5.0);
+      } else if (clue && clue.chapter > 1 && this.state.toolLevel < clue.chapter) {
+        const nextTool = TOOLS[clue.chapter];
+        this.showToast(
+          `✅ Chapter ${clue.chapter} Clear! Go to TOOL DESK (Right) for FREE ${nextTool.name}!`,
           '#4ade80',
-          6.0
+          5.2
         );
       } else {
-        this.showToast(`✅ Wall Clue Verified (${count}/${WALL_CLUES.length})! Follow the beacon to the next photo!`, '#4ade80', 4.5);
+        this.showToast(`✅ Wall Photo Verified (${count}/${WALL_CLUES.length})!`, '#4ade80', 4.5);
       }
       this.refreshTunnelVisuals();
     } else if (rewardType === 'energy') {
@@ -2016,33 +2058,36 @@ export class EscapeWorld3D {
       clue_l18: [1.25, 2.52, 2.45]
     };
 
-    const nextUnverifiedClue = WALL_CLUES.find((c) => !st.verifiedClues.includes(c.id));
     const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
-    const needToolUpgrade = st.toolLevel > 0 && st.tunnelPercent < 100 && st.toolLevel < curLayer + 1;
+    const currentChapterClue = WALL_CLUES[curLayer];
+    const needChapterClue =
+      st.tunnelPercent < 100 && !st.verifiedClues.includes(currentChapterClue.id);
+    const needToolUpgrade =
+      st.toolLevel > 0 && st.tunnelPercent < 100 && !needChapterClue && st.toolLevel < curLayer + 1;
 
-    if (nextUnverifiedClue) {
-      // Link 1: Verify all 4 Wall Photos first!
-      const p = clueBeaconPos[nextUnverifiedClue.id];
+    if (needChapterClue) {
+      // Current chapter's 2-word Wall Photo comes first (gradual 1 chapter at a time!)
+      const p = clueBeaconPos[currentChapterClue.id];
       this.goalBeacon.position.set(p[0], p[1] + bob, p[2]);
       this.goalBeaconMat.color.set('#38bdf8');
-    } else if (!st.hasFlightPass) {
-      // Link 2: Unlock Wall Safe for the Chengdu Plane Pass!
-      this.goalBeacon.position.set(2.35, 1.85 + bob, 2.2);
-      this.goalBeaconMat.color.set('#fde047');
     } else if (st.toolLevel === 0) {
-      // Link 3a: Grab Small Spoon under the Bed!
+      // Chapter 1: Grab Small Spoon under the Bed!
       this.goalBeacon.position.set(-2.05, 1.48 + bob, 0.65);
       this.goalBeaconMat.color.set('#fde047');
     } else if (needToolUpgrade) {
-      // Link 3b: Tunnel hit a hard layer -> Visit Free Tool Desk!
+      // Chapters 2-4: Visit Free Tool Desk to spiral-review & unlock next tool!
       this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
       this.goalBeaconMat.color.set('#fb923c');
+    } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
+      // Finale Step A: Unlock Wall Safe for the Chengdu Plane Pass!
+      this.goalBeacon.position.set(2.35, 1.85 + bob, 2.2);
+      this.goalBeaconMat.color.set('#fde047');
     } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
-      // Link 4: Escape out the glowing green tunnel!
+      // Finale Step B: Escape out the glowing green tunnel!
       this.goalBeacon.position.set(0, 1.32 + bob, -0.15);
       this.goalBeaconMat.color.set('#4ade80');
     } else {
-      // Link 3c: Panda Rug / Tunnel hole in center floor
+      // Digging current chapter's 25% slice!
       this.goalBeacon.position.set(0, 0.95 + bob, -0.15);
       this.goalBeaconMat.color.set(st.rugOpen ? '#fde047' : '#38bdf8');
     }
