@@ -54,6 +54,7 @@ function editDistance(a: string, b: string): number {
 
 export class SpeechController {
   private voice: SpeechSynthesisVoice | null = null;
+  private lastAmbientAt = 0;
   public muted = false;
 
   constructor() {
@@ -72,7 +73,7 @@ export class SpeechController {
     }
   }
 
-  public speak(text: string, rate = 0.9): void {
+  public speak(text: string, rate = 0.84): void {
     if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -80,7 +81,26 @@ export class SpeechController {
       u.lang = this.voice?.lang || 'en-US';
       if (this.voice) u.voice = this.voice;
       u.rate = rate;
-      u.pitch = 1.03;
+      u.pitch = 1.02;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Gentle in-world speech for dug loot / guard lines without interrupting active speech */
+  public speakAmbient(text: string, rate = 0.84, minGapMs = 1400): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const now = performance.now();
+    if (now - this.lastAmbientAt < minGapMs) return;
+    try {
+      if (window.speechSynthesis.speaking) return;
+      this.lastAmbientAt = now;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = this.voice?.lang || 'en-US';
+      if (this.voice) u.voice = this.voice;
+      u.rate = rate;
+      u.pitch = 1.02;
       window.speechSynthesis.speak(u);
     } catch {
       // ignore
@@ -282,7 +302,7 @@ export class ProgressiveWordEngine {
     return this.active !== null;
   }
 
-  public startBoost(rewardType: BoostRewardType, rewardLabel: string): void {
+  public startBoost(rewardType: BoostRewardType, rewardLabel: string, forcedWordId?: string): void {
     this.clearTimers();
 
     if (rewardType === 'bag' || rewardType === 'final_escape') {
@@ -310,13 +330,14 @@ export class ProgressiveWordEngine {
         micListening: false,
         micTranscript: ''
       };
-      speech.speak(sentence.fullSentence, 0.88);
+      speech.speak(sentence.fullSentence, 0.82);
       this.emit();
       return;
     }
 
     const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost' || rewardType === 'safe';
-    const word = this.pickNextWord(preferWeak);
+    const forced = forcedWordId ? UNIT5_WORDS.find((w) => w.id === forcedWordId) : undefined;
+    const word = forced || this.pickNextWord(preferWeak);
     const prog = this.getProgress(word.id);
     const stage: WordStage = prog.stage;
 
@@ -324,7 +345,7 @@ export class ProgressiveWordEngine {
     let previewSeconds = 0;
 
     if (stage === 1) {
-      previewSeconds = 3;
+      previewSeconds = 5;
       options = shuffle([word.en, word.distractors[0], word.distractors[1]]);
     } else if (stage === 2) {
       options = shuffle([word.blankAnswer, word.distractors[0], word.distractors[1]]);
@@ -353,7 +374,7 @@ export class ProgressiveWordEngine {
     this.active = challenge;
 
     if (stage === 1) {
-      speech.speak(`${word.en}. ${word.exampleSentence}`, 0.86);
+      speech.speak(`${word.en}. ${word.exampleSentence}`, 0.8);
       this.previewTimer = window.setInterval(() => {
         if (this.active !== challenge) {
           this.clearTimers();
@@ -363,14 +384,14 @@ export class ProgressiveWordEngine {
         if (challenge.previewSeconds <= 0) {
           challenge.previewSeconds = 0;
           this.clearTimers();
-          if (challenge.word) speech.speak(challenge.word.en, 0.9);
+          if (challenge.word) speech.speak(challenge.word.en, 0.84);
         }
         this.emit();
       }, 1000);
     } else if (stage === 2) {
-      speech.speak(word.exampleSentence, 0.88);
+      speech.speak(word.exampleSentence, 0.82);
     } else {
-      speech.speak(word.en, 0.88);
+      speech.speak(word.en, 0.82);
     }
 
     this.emit();
@@ -483,7 +504,7 @@ export class ProgressiveWordEngine {
               ch.errorFlash = false;
               this.emit();
             }
-          }, 700);
+          }, 1150);
         }
       } else {
         this.emit();
@@ -584,7 +605,7 @@ export class ProgressiveWordEngine {
         : ch.word
           ? `${ch.word.en}! ${ch.word.exampleSentence}`
           : '';
-    if (spoken) speech.speak(spoken, 0.92);
+    if (spoken) speech.speak(spoken, 0.84);
 
     if (ch.kind === 'word' && ch.word) {
       const p = this.getProgress(ch.word.id);
@@ -612,7 +633,7 @@ export class ProgressiveWordEngine {
         this.emit();
         this.onReward(reward, label);
       }
-    }, 900);
+    }, 1650);
   }
 
   private clearTimers(): void {

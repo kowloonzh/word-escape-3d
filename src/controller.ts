@@ -39,7 +39,7 @@ let ws: WebSocket | null = null;
 let mySlot: PlayerSlot = 1;
 let lastWpKey = '';
 let lastHud: GameHudSync | null = null;
-let lobbyMode: 'start' | 'busted' = 'start';
+let lobbyMode: 'start' | 'busted' | 'clue' = 'start';
 const moveState = { moveX: 0, moveY: 0 };
 
 function vibrate(p: number | number[]): void {
@@ -163,7 +163,7 @@ btnStartRemote.addEventListener('click', () => {
   sendWs({
     type: 'ctrl_action',
     slot: mySlot,
-    action: lobbyMode === 'busted' ? 'escape_guard' : 'start'
+    action: lobbyMode === 'busted' ? 'escape_guard' : lobbyMode === 'clue' ? 'close_clue' : 'start'
   });
 });
 btnUse.addEventListener('pointerdown', (e) => {
@@ -274,13 +274,19 @@ function applyHud(hud: GameHudSync): void {
 
   const isWord = Boolean(hud.challenge);
   const isBusted = hud.screen === 'busted' && !isWord;
-  const isLobby = hud.screen === 'title' || hud.screen === 'victory' || isBusted;
+  const isClue = hud.screen === 'clue' && !isWord;
+  const isLobby = hud.screen === 'title' || hud.screen === 'victory' || isBusted || isClue;
 
-  if (isBusted) {
+  if (isClue) {
+    lobbyMode = 'clue';
+    lobbyTitle.textContent = '🖼️ READING WALL PHOTO CLUE';
+    lobbySub.textContent = 'Guard is paused! Read the Unit 5 photo on TV, then tap below.';
+    btnStartRemote.textContent = '✓ GOT IT! BACK TO ROOM';
+  } else if (isBusted) {
     lobbyMode = 'busted';
-    lobbyTitle.textContent = '🚨 BUSTED BY GUARD!';
-    lobbySub.textContent = 'Solve 1 English word to distract the guard for FREE!';
-    btnStartRemote.textContent = '⚡ SLIP PAST GUARD (1 WORD)';
+    lobbyTitle.textContent = '🚨 GUARD ROBOT SAW YOU!';
+    lobbySub.textContent = 'Answer 1 Unit 5 word to slip past for FREE!';
+    btnStartRemote.textContent = '⚡ ANSWER 1 WORD & SLIP PAST';
   } else if (hud.screen === 'victory') {
     lobbyMode = 'start';
     lobbyTitle.textContent = '✈️ ESCAPED TO CHENGDU!';

@@ -53,10 +53,10 @@
         <div class="crosshair-wrap">
           <div class="crosshair-dot" id="crosshair-dot"></div>
           <div class="interact-callout hidden" id="interact-callout">
-            🛏️ [F / Click] Grab Starter Spoon under the Bed!
+            🛏️ [F / Click] Grab Small Spoon under the Bed!
           </div>
           <div class="crit-bar-wrap hidden" id="crit-bar-wrap">
-            <div class="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR 2× SUPER DIG!</div>
+            <div class="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!</div>
             <div class="crit-track">
               <div class="crit-sweet-zone"></div>
               <div class="crit-needle" id="crit-needle" style="left: 50%"></div>
@@ -66,6 +66,12 @@
 
         <!-- Toast Banner -->
         <div class="toast-banner hidden" id="toast-banner"></div>
+
+        <!-- Calm In-World Unit 5 Story & Guard Dialogue Subtitle Box -->
+        <div class="dialogue-banner hidden" id="dialogue-banner">
+          <div class="dialogue-speaker" id="dialogue-speaker">🐼 Story Radio</div>
+          <div class="dialogue-text" id="dialogue-text">We will see the pandas in Chengdu.</div>
+        </div>
 
         <!-- Bottom Action & Stealth Bar -->
         <div class="hud-bottom">
@@ -97,7 +103,7 @@
             </div>
             <h1 class="comic-title">ESCAPE TO<br />CHENGDU!</h1>
             <p class="comic-sub">
-              Grab tools, lift the panda rug, dig a secret 3D tunnel, hide from the Guard Robot, and fly by plane to Chengdu!
+              Read the 4 wall photo clues, lift the panda rug, dig a secret tunnel, hide from the Guard Robot, and fly by plane to Chengdu!
             </p>
 
             <div class="mastery-strip">
@@ -189,22 +195,29 @@
         <div class="shop-modal">
           <div class="shop-head">
             <div>
-              <h2>🛠️ CELLMATE TRADE & UPGRADE</h2>
-              <p>Sell dug treasures for Coins, or learn 1 English word for a FREE Boost!</p>
+              <h2>🛠️ TRAVEL PLAN DESK</h2>
+              <p id="shop-greeting">🧑‍🔧 Friend: “Are we going there by plane? Trade your loot for our travel plan!”</p>
             </div>
-            <button class="btn-comic-secondary small" id="btn-shop-close">← BACK TO CELL</button>
+            <button class="btn-comic-secondary small" id="btn-shop-close">← BACK TO ROOM</button>
+          </div>
+
+          <div class="shop-wanted-bar" id="shop-wanted-bar">
+            ⭐ WANTED TODAY: <strong>panda</strong> (2× COINS!)
           </div>
 
           <div class="shop-sell-bar">
-            <div id="shop-bag-summary">🎒 Backpack: 0 treasures</div>
-            <button class="btn-comic-primary small" id="btn-shop-sell">💰 SELL ALL LOOT</button>
+            <div class="shop-bag-col">
+              <div id="shop-bag-summary">🎒 Bag: 0 items</div>
+              <div class="shop-bag-chips" id="shop-bag-chips"></div>
+            </div>
+            <button class="btn-comic-primary small" id="btn-shop-sell">💰 SELL ALL ITEMS</button>
           </div>
 
           <div class="shop-grid">
             <div class="shop-card">
               <div class="shop-card-icon">⛏️</div>
               <h3 id="shop-tool-title">Next Tool: Iron Shovel</h3>
-              <p id="shop-tool-desc">Digs 2× faster through clay & bamboo roots!</p>
+              <p id="shop-tool-desc">Fast digging for clay & roots!</p>
               <div class="shop-card-btns">
                 <button class="btn-shop-buy" id="btn-buy-tool">🪙 BUY (35)</button>
                 <button class="btn-shop-free" id="btn-free-tool">⚡ FREE (1 WORD)</button>
@@ -213,8 +226,8 @@
 
             <div class="shop-card">
               <div class="shop-card-icon">🎒</div>
-              <h3>Expand Backpack (+5 Slots)</h3>
-              <p id="shop-bag-desc">Carry more buried treasures before selling!</p>
+              <h3>Bigger Bag (+5 Slots)</h3>
+              <p id="shop-bag-desc">Carry more Unit 5 items before selling!</p>
               <div class="shop-card-btns">
                 <button class="btn-shop-free" id="btn-free-bag">⚡ FREE (+5 SLOTS · 1 SENTENCE)</button>
               </div>
@@ -222,8 +235,8 @@
 
             <div class="shop-card gold-card">
               <div class="shop-card-icon">✈️</div>
-              <h3>Chengdu Flight Pass</h3>
-              <p id="shop-pass-desc">Required once Tunnel reaches 100% to fly to Chengdu!</p>
+              <h3>Chengdu Plane Pass</h3>
+              <p id="shop-pass-desc">Buy this pass so you can fly to Chengdu at 100% tunnel!</p>
               <div class="shop-card-btns">
                 <button class="btn-shop-buy" id="btn-buy-pass">🪙 BUY PASS (60)</button>
               </div>
@@ -232,15 +245,38 @@
         </div>
       </div>
 
+      <!-- CALM WALL CLUE PHOTO MODAL (Guard Pauses While Reading!) -->
+      <div class="overlay hidden" id="screen-clue">
+        <div class="clue-modal">
+          <div class="wm-header">
+            <span class="badge gold" id="clue-lesson-badge">🖼️ LESSON 15 PHOTO CLUE</span>
+            <span class="badge cyan">⏸️ GUARD PAUSED · TAKE YOUR TIME</span>
+            <button class="mini-close" id="btn-clue-close" title="Back">✕</button>
+          </div>
+          <div class="clue-photo-wrap">
+            <img id="clue-img" class="clue-img" src="/art/scene-panda.jpg" alt="Unit 5 Photo Clue" />
+          </div>
+          <div class="clue-words-row" id="clue-words-row"></div>
+          <div class="clue-sentence-box">
+            <div class="clue-sentence" id="clue-sentence">We will see the pandas in Chengdu.</div>
+            <div class="clue-tip" id="clue-tip">Tap a word or sentence to hear it slowly!</div>
+          </div>
+          <div class="clue-actions">
+            <button class="btn-comic-secondary small" id="btn-clue-hear">🔊 HEAR SENTENCE</button>
+            <button class="btn-comic-primary small" id="btn-clue-done">✓ GOT IT! BACK TO ROOM</button>
+          </div>
+        </div>
+      </div>
+
       <!-- CAUGHT BY GUARD MODAL -->
       <div class="overlay hidden" id="screen-busted">
         <div class="busted-modal">
           <div class="busted-icon">🚨</div>
-          <h2>BUSTED BY THE GUARD ROBOT!</h2>
-          <p>The Guard saw your exposed tunnel or digging tool! Next time press <code>R</code> to close the rug & <code>H</code> to hide your tool!</p>
+          <h2>STOP! THE GUARD ROBOT SAW YOU!</h2>
+          <p>🤖 Guard: “Who is going there? Show me your English! Answer 1 Unit 5 word to slip past, or press <code>R</code> to close the rug & <code>H</code> to hide your tool next time!”</p>
           <div class="busted-btns">
-            <button class="btn-comic-primary" id="btn-busted-word">⚡ SLIP PAST GUARD (1 WORD · FREE!)</button>
-            <button class="btn-comic-secondary" id="btn-busted-fine">🪙 PAY 15 COINS FINE</button>
+            <button class="btn-comic-primary" id="btn-busted-word">⚡ ANSWER 1 WORD & SLIP PAST (FREE!)</button>
+            <button class="btn-comic-secondary" id="btn-busted-fine">🪙 PAY 15 COINS</button>
           </div>
         </div>
       </div>

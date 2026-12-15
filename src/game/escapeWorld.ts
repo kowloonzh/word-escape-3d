@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { BoostRewardType, GameScreen } from '../../shared/protocol.js';
+import { UNIT5_WORDS } from '../data/unit5.js';
+import { speech } from '../learning/wordEngine.js';
 import { sfx } from './sfx.js';
 import {
   createChengduPosterTexture,
   createConcreteWallTexture,
   createFloorTexture,
   createPandaRugTexture,
+  createTradeDeskSignTexture,
   createTunnelDirtTexture,
+  createWallCluePosterTexture,
   createWoodTexture
 } from './textures.js';
 
@@ -20,41 +24,219 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
-  { level: 0, name: 'Empty Hands', power: 0, energyCost: 0, price: 0, desc: 'Find a tool under the bed!' },
-  { level: 1, name: 'Metal Spoon', power: 4, energyCost: 5, price: 0, desc: 'Starter tool found under the bed (+4%)' },
-  { level: 2, name: 'Iron Shovel', power: 9, energyCost: 6, price: 35, desc: 'Fast clay & root digging (+9%)' },
-  { level: 3, name: 'Golden Pickaxe', power: 16, energyCost: 6, price: 75, desc: 'Smashes deep bedrock (+16%)' },
-  { level: 4, name: 'Cyber Laser Drill', power: 26, energyCost: 5, price: 130, desc: 'Ultimate tunnel cutter (+26%)' }
+  { level: 0, name: 'Empty Hands', power: 0, energyCost: 0, price: 0, desc: 'Find a small spoon under the bed!' },
+  { level: 1, name: 'Small Spoon', power: 5, energyCost: 5, price: 0, desc: 'Good for digging soft dirt (+5%)' },
+  { level: 2, name: 'Iron Shovel', power: 10, energyCost: 6, price: 35, desc: 'Fast digging for clay & roots (+10%)' },
+  { level: 3, name: 'Golden Pickaxe', power: 16, energyCost: 6, price: 75, desc: 'Breaks hard rock easily (+16%)' },
+  { level: 4, name: 'Super Laser Drill', power: 26, energyCost: 5, price: 130, desc: 'Fastest drill to reach Chengdu (+26%)' }
 ];
 
 export interface LootItem {
   id: string;
   name: string;
+  wordId: string;
+  wordEn: string;
   emoji: string;
   value: number;
+  clueSentence: string;
 }
 
+export interface WallClueDef {
+  id: string;
+  lesson: string;
+  imageUrl: string;
+  wordIds: [string, string];
+  wordsLabel: string;
+  sentence: string;
+  accentColor: string;
+  tip: string;
+}
+
+export const WALL_CLUES: WallClueDef[] = [
+  {
+    id: 'clue_l15',
+    lesson: 'Lesson 15',
+    imageUrl: '/art/scene-panda.jpg',
+    wordIds: ['panda', 'chengdu'],
+    wordsLabel: 'panda · Chengdu',
+    sentence: 'We will see the pandas in Chengdu.',
+    accentColor: '#4ade80',
+    tip: 'Remember: panda = cute bear, Chengdu = panda city!'
+  },
+  {
+    id: 'clue_l16',
+    lesson: 'Lesson 16',
+    imageUrl: '/art/scene-plane.jpg',
+    wordIds: ['there', 'plane'],
+    wordsLabel: 'there · plane',
+    sentence: 'Are we going there by plane?',
+    accentColor: '#38bdf8',
+    tip: 'Ask your friend: Are we going there by plane?'
+  },
+  {
+    id: 'clue_l17',
+    lesson: 'Lesson 17',
+    imageUrl: '/art/scene-trip.jpg',
+    wordIds: ['trip', 'around'],
+    wordsLabel: 'trip · around',
+    sentence: 'We will have a one-day trip around Chengdu.',
+    accentColor: '#fbbf24',
+    tip: 'A one-day trip around Chengdu is so fun!'
+  },
+  {
+    id: 'clue_l18',
+    lesson: 'Lesson 18',
+    imageUrl: '/art/scene-plan.jpg',
+    wordIds: ['travel', 'plan'],
+    wordsLabel: 'travel · plan',
+    sentence: 'What a nice travel plan!',
+    accentColor: '#f472b6',
+    tip: 'Use this sentence when your tunnel hits 100%!'
+  }
+];
+
+export const TUNNEL_CHAPTERS = [
+  {
+    shortName: 'L15: Panda Room',
+    layerName: 'Lesson 15 · Soft Dirt',
+    clearSpeaker: '🐼 Story Radio · Lesson 15',
+    clearLine: 'Layer 1 clear! "We will see the pandas in Chengdu."',
+    clearSpeak: 'We will see the pandas in Chengdu.'
+  },
+  {
+    shortName: 'L16: By Plane',
+    layerName: 'Lesson 16 · Clay Layer',
+    clearSpeaker: '✈️ Friend at Desk · Lesson 16',
+    clearLine: 'Layer 2 clear! "Are we going there by plane?" Buy the Plane Pass!',
+    clearSpeak: 'Are we going there by plane?'
+  },
+  {
+    shortName: 'L17: One-Day Trip',
+    layerName: 'Lesson 17 · Hard Rock',
+    clearSpeaker: '🗺️ Story Radio · Lesson 17',
+    clearLine: 'Layer 3 clear! "We will have a one-day trip around Chengdu."',
+    clearSpeak: 'We will have a one-day trip around Chengdu.'
+  },
+  {
+    shortName: 'L18: Travel Plan',
+    layerName: 'Lesson 18 · Plane Gate',
+    clearSpeaker: '⭐ Escape Ready · Lesson 18',
+    clearLine: 'Tunnel 100%! "What a nice travel plan!" Go fly to Chengdu!',
+    clearSpeak: 'What a nice travel plan!'
+  }
+];
+
+const GUARD_APPROACH_LINES = [
+  {
+    text: 'Who is going THERE? No TRIP for you!',
+    speak: 'Who is going there? No trip for you!'
+  },
+  {
+    text: 'Check this room! Is there a secret TRAVEL PLAN?',
+    speak: 'Is there a secret travel plan?'
+  },
+  {
+    text: 'No PLANE and no PANDA trip today!',
+    speak: 'No plane and no panda trip today!'
+  }
+];
+
+const GUARD_LEAVE_LINES = [
+  {
+    text: 'All quiet. No PLANE, no PANDA here.',
+    speak: 'All quiet. No plane, no panda here.'
+  },
+  {
+    text: 'Hmm... no TRAVEL PLAN in this room.',
+    speak: 'No travel plan in this room.'
+  }
+];
+
+// Every dug treasure directly teaches one of the 8 Unit 5 words!
 const LOOT_TABLE: LootItem[][] = [
   [
-    { id: 'nail', name: 'Rusty Nail', emoji: '🔩', value: 6 },
-    { id: 'copper', name: 'Copper Coin', emoji: '🪙', value: 10 },
-    { id: 'scrap', name: 'Old Map Scrap', emoji: '🗺️', value: 12 }
+    {
+      id: 'panda_ticket',
+      name: 'Panda Ticket',
+      wordId: 'panda',
+      wordEn: 'panda',
+      emoji: '🐼',
+      value: 14,
+      clueSentence: 'We will see the pandas in Chengdu.'
+    },
+    {
+      id: 'chengdu_badge',
+      name: 'Chengdu Badge',
+      wordId: 'chengdu',
+      wordEn: 'Chengdu',
+      emoji: '🏙️',
+      value: 16,
+      clueSentence: 'We will see the pandas in Chengdu.'
+    }
   ],
   [
-    { id: 'bamboo', name: 'Jade Bamboo', emoji: '🎍', value: 16 },
-    { id: 'watch', name: 'Silver Watch', emoji: '⌚', value: 20 },
-    { id: 'badge', name: 'Panda Badge', emoji: '🐼', value: 24 }
+    {
+      id: 'mini_plane',
+      name: 'Mini Plane',
+      wordId: 'plane',
+      wordEn: 'plane',
+      emoji: '✈️',
+      value: 22,
+      clueSentence: 'Are we going there by plane?'
+    },
+    {
+      id: 'there_compass',
+      name: '"Go There" Map',
+      wordId: 'there',
+      wordEn: 'there',
+      emoji: '👉',
+      value: 24,
+      clueSentence: 'Are we going there by plane?'
+    }
   ],
   [
-    { id: 'gold', name: 'Panda Gold Coin', emoji: '🏅', value: 30 },
-    { id: 'gem', name: 'Blue Crystal', emoji: '💎', value: 36 },
-    { id: 'gear', name: 'Turbo Gear', emoji: '⚙️', value: 32 }
+    {
+      id: 'trip_pass',
+      name: 'One-Day Trip Pass',
+      wordId: 'trip',
+      wordEn: 'trip',
+      emoji: '🎒',
+      value: 32,
+      clueSentence: 'We will have a one-day trip around Chengdu.'
+    },
+    {
+      id: 'around_map',
+      name: 'Around-City Card',
+      wordId: 'around',
+      wordEn: 'around',
+      emoji: '🗺️',
+      value: 34,
+      clueSentence: 'We will have a one-day trip around Chengdu.'
+    }
   ],
   [
-    { id: 'ticket', name: 'Golden Ticket', emoji: '🎫', value: 45 },
-    { id: 'crown', name: 'Vault Relic', emoji: '👑', value: 55 }
+    {
+      id: 'travel_bag',
+      name: 'Travel Bag',
+      wordId: 'travel',
+      wordEn: 'travel',
+      emoji: '🌍',
+      value: 44,
+      clueSentence: 'What a nice travel plan!'
+    },
+    {
+      id: 'secret_plan',
+      name: 'Secret Plan Note',
+      wordId: 'plan',
+      wordEn: 'plan',
+      emoji: '📝',
+      value: 50,
+      clueSentence: 'What a nice travel plan!'
+    }
   ]
 ];
+
+const SAFE_WORD_POOL = ['panda', 'plane', 'trip', 'plan'];
 
 export interface EscapeState {
   screen: GameScreen;
@@ -70,6 +252,8 @@ export interface EscapeState {
   toolStowed: boolean;
   rugOpen: boolean;
   safeCracked: boolean;
+  safeWordId: string;
+  wantedWordId: string;
   hasFlightPass: boolean;
   guardStatus: 'safe' | 'coming' | 'watching' | 'alert';
   guardDistance: number;
@@ -78,12 +262,16 @@ export interface EscapeState {
   interactPrompt: string | null;
   toastText: string;
   toastColor: string;
+  dialogueSpeaker: string;
+  dialogueText: string;
+  dialogueAccent: string;
 }
 
 export interface WorldCallbacks {
   onStateChange: (state: EscapeState) => void;
   onOpenShop: () => void;
-  onTriggerWordBoost: (rewardType: BoostRewardType, label: string) => void;
+  onInspectClue: (clue: WallClueDef) => void;
+  onTriggerWordBoost: (rewardType: BoostRewardType, label: string, forcedWordId?: string) => void;
   onCaughtByGuard: () => void;
   onEscapeVictory: () => void;
 }
@@ -191,16 +379,21 @@ export class EscapeWorld3D {
   private safeDoor!: THREE.Mesh;
   private traderMesh!: THREE.Group;
 
-  // Patrol Guard Robot outside bars
+  // Patrol Guard Robot outside bars (calm, kid-friendly timing!)
   private guardGroup = new THREE.Group();
   private guardSpotLight!: THREE.SpotLight;
   private guardBeamCone!: THREE.Mesh;
-  private guardPatrolTimer = 14;
+  private guardPatrolTimer = 26;
   private guardStopTimer = 0;
+  private guardGraceTimer = 0;
   private guardStepTimer = 0;
   private guardBustedCooldown = 0;
   private guardDistractTimer = 0;
   private guardRewardedPass = false;
+  private guardSpokeThisPass = false;
+  private guardPassCount = 0;
+  private unlockedLayer = 0;
+  private wantedCursor = 0;
 
   // 3D particles with reusable per-layer materials (zero per-dig GPU leak!)
   private dirtParticles: DirtParticle[] = [];
@@ -230,17 +423,23 @@ export class EscapeWorld3D {
     toolStowed: false,
     rugOpen: false,
     safeCracked: false,
+    safeWordId: 'panda',
+    wantedWordId: 'panda',
     hasFlightPass: false,
     guardStatus: 'safe',
-    guardDistance: 12,
+    guardDistance: 14,
     digCritPhase: 0,
     interactTarget: null,
     interactPrompt: null,
     toastText: '',
-    toastColor: '#34d399'
+    toastColor: '#34d399',
+    dialogueSpeaker: '',
+    dialogueText: '',
+    dialogueAccent: '#38bdf8'
   };
 
   private toastTimer = 0;
+  private dialogueTimer = 0;
   private hudThrottle = 0;
 
   constructor(container: HTMLElement, callbacks: WorldCallbacks) {
@@ -399,6 +598,54 @@ export class EscapeWorld3D {
     poster.position.set(2.88, 1.95, 0.95);
     this.scene.add(poster);
 
+    // Travel Plan Desk sign on right wall above Trade Desk
+    const deskSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.42, 0.52),
+      new THREE.MeshStandardMaterial({ map: createTradeDeskSignTexture(), roughness: 0.55 })
+    );
+    deskSign.rotation.y = -Math.PI / 2;
+    deskSign.position.set(2.88, 1.88, -1.15);
+    this.scene.add(deskSign);
+
+    // ===== 4 ILLUSTRATED UNIT 5 WALL CLUE PHOTOS (Interactive Escape-Room Clues!) =====
+    const cluePlacements: Array<{
+      clue: WallClueDef;
+      pos: [number, number, number];
+      rotY: number;
+    }> = [
+      { clue: WALL_CLUES[0], pos: [-2.88, 1.86, -1.18], rotY: Math.PI / 2 },
+      { clue: WALL_CLUES[1], pos: [-2.88, 1.86, 0.95], rotY: Math.PI / 2 },
+      { clue: WALL_CLUES[2], pos: [-1.25, 1.82, 2.88], rotY: Math.PI },
+      { clue: WALL_CLUES[3], pos: [1.25, 1.82, 2.88], rotY: Math.PI }
+    ];
+    for (const cp of cluePlacements) {
+      const clueGroup = new THREE.Group();
+      clueGroup.position.set(cp.pos[0], cp.pos[1], cp.pos[2]);
+      clueGroup.rotation.y = cp.rotY;
+
+      const clueTex = createWallCluePosterTexture(
+        cp.clue.imageUrl,
+        cp.clue.lesson,
+        cp.clue.wordsLabel,
+        cp.clue.sentence,
+        cp.clue.accentColor
+      );
+      const clueMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.52, 1.14),
+        new THREE.MeshStandardMaterial({ map: clueTex, roughness: 0.52 })
+      );
+      clueGroup.add(clueMesh);
+      const clueOutline = this.addGlowOutline(clueGroup, [1.6, 1.22, 0.08], [0, 0, 0.02]);
+      this.scene.add(clueGroup);
+
+      this.interactables.push({
+        id: cp.clue.id,
+        hitMeshes: [clueMesh],
+        outline: clueOutline,
+        getPrompt: () => `🖼️ [F / Click] Read ${cp.clue.lesson} Photo (${cp.clue.wordsLabel})`
+      });
+    }
+
     // ===== 1. BED =====
     const bedGroup = new THREE.Group();
     bedGroup.position.set(-2.05, 0, 0.65);
@@ -504,10 +751,9 @@ export class EscapeWorld3D {
             ? '✈️ [F / Click] CRAWL OUT & FLY TO CHENGDU!'
             : '🎫 Tunnel 100%! Buy the Flight Pass at the Trade Desk!';
         }
-        if (this.state.toolLevel === 0) return '⚠️ Get the Spoon under the Bed first!';
-        const layerNames = ['Soft Floor', 'Bamboo Clay', 'Hard Bedrock', 'Airport Vault'];
+        if (this.state.toolLevel === 0) return '⚠️ Get the Small Spoon under the Bed first!';
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
-        return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${layerNames[layer]})`;
+        return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${TUNNEL_CHAPTERS[layer].layerName})`;
       }
     });
 
@@ -562,8 +808,11 @@ export class EscapeWorld3D {
       id: 'shop',
       hitMeshes: [deskTop, lantern],
       outline: deskOutline,
-      getPrompt: () =>
-        `🛠️ [F / Click] TRADE & UPGRADE (Sell ${this.state.bag.length} Loot · Upgrade Tools!)`
+      getPrompt: () => {
+        const wanted = UNIT5_WORDS.find((w) => w.id === this.state.wantedWordId);
+        const wantedTag = wanted ? ` · 2× Wanted: "${wanted.en}"` : '';
+        return `🛠️ [F / Click] TRAVEL PLAN DESK (${this.state.bag.length} items${wantedTag})`;
+      }
     });
 
     this.traderMesh = new THREE.Group();
@@ -616,10 +865,12 @@ export class EscapeWorld3D {
       id: 'safe',
       hitMeshes: [safeBody, this.safeDoor, dial],
       outline: safeOutline,
-      getPrompt: () =>
-        this.state.safeCracked
-          ? null
-          : '🔐 [F / Click] Crack Secret Wall Safe (+50 Coins · 1 English Word!)'
+      getPrompt: () => {
+        if (this.state.safeCracked) return null;
+        const w = UNIT5_WORDS.find((x) => x.id === this.state.safeWordId);
+        const clue = w ? w.blankSentence : 'Crack the Unit 5 Word Code!';
+        return `🔐 [F / Click] Safe Clue: "${clue}" (+50 Coins)`;
+      }
     });
   }
 
@@ -857,15 +1108,15 @@ export class EscapeWorld3D {
       (e) => {
         if (this.state.screen !== 'playing') return;
         if (document.pointerLockElement === dom) {
-          this.yaw -= e.movementX * 0.0024;
-          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0022));
+          this.yaw -= e.movementX * 0.0019;
+          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0018));
         } else if (this.draggingLook) {
           const dx = e.clientX - this.lastPointer.x;
           const dy = e.clientY - this.lastPointer.y;
           this.lastPointer = { x: e.clientX, y: e.clientY };
           this.pointerMovedDist += Math.hypot(dx, dy);
-          this.yaw -= dx * 0.0042;
-          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0038));
+          this.yaw -= dx * 0.0034;
+          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0031));
         }
       },
       { signal }
@@ -929,6 +1180,9 @@ export class EscapeWorld3D {
     this.playerPos.set(0, 1.62, 1.35);
     this.yaw = 0.25;
     this.pitch = -0.14;
+    const safeWordId = SAFE_WORD_POOL[Math.floor(Math.random() * SAFE_WORD_POOL.length)];
+    this.wantedCursor = 0;
+    this.unlockedLayer = 0;
     this.state = {
       screen: 'playing',
       day: 1,
@@ -943,33 +1197,51 @@ export class EscapeWorld3D {
       toolStowed: false,
       rugOpen: false,
       safeCracked: false,
+      safeWordId,
+      wantedWordId: UNIT5_WORDS[0].id,
       hasFlightPass: false,
       guardStatus: 'safe',
-      guardDistance: 12,
+      guardDistance: 16,
       digCritPhase: 0,
       interactTarget: null,
       interactPrompt: null,
-      toastText: 'Step 1: Look left at the BED to grab your starter tool!',
-      toastColor: '#38bdf8'
+      toastText: 'Step 1: Look left at the BED for your Small Spoon, or read the 4 Wall Photos!',
+      toastColor: '#38bdf8',
+      dialogueSpeaker: '🐼 Mission · Lesson 15',
+      dialogueText: 'Our Travel Plan: "We will see the pandas in Chengdu." Take your time!',
+      dialogueAccent: '#4ade80'
     };
-    this.toastTimer = 4.5;
-    this.guardPatrolTimer = 18;
+    this.toastTimer = 5.5;
+    this.dialogueTimer = 6.5;
+    this.guardPatrolTimer = 26;
     this.guardStopTimer = 0;
+    this.guardGraceTimer = 0;
     this.guardDistractTimer = 0;
     this.guardBustedCooldown = 0;
     this.guardRewardedPass = false;
+    this.guardSpokeThisPass = false;
+    this.guardPassCount = 0;
     this.guardGroup.position.set(-8.5, 0, -4.1);
     this.safeDoor.rotation.y = 0;
     this.rugOpenLerp = 0;
     this.refreshToolViewmodel();
     this.refreshTunnelVisuals();
+    speech.speakAmbient('We will see the pandas in Chengdu.', 0.82, 500);
     this.emitState();
   }
 
-  public showToast(text: string, color = '#34d399', seconds = 2.6): void {
+  public showToast(text: string, color = '#34d399', seconds = 4.2): void {
     this.state.toastText = text;
     this.state.toastColor = color;
     this.toastTimer = seconds;
+    this.emitState();
+  }
+
+  public showDialogue(speaker: string, text: string, accent = '#38bdf8', seconds = 5.5): void {
+    this.state.dialogueSpeaker = speaker;
+    this.state.dialogueText = text;
+    this.state.dialogueAccent = accent;
+    this.dialogueTimer = seconds;
     this.emitState();
   }
 
@@ -1029,14 +1301,21 @@ export class EscapeWorld3D {
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
         sfx.playUpgrade();
-        this.showToast('Got METAL SPOON! Now roll up the Panda Rug & DIG!', '#fde047', 3.4);
+        this.showToast('Got SMALL SPOON! Now lift the PANDA RUG & DIG!', '#fde047', 4.6);
       } else {
         this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 12);
         this.advanceClock(45);
         sfx.playCoin();
-        this.showToast('Quick nap! +12 Energy ⚡', '#34d399', 2.0);
+        this.showToast('Nice rest! +12 Energy ⚡', '#34d399', 3.4);
       }
       this.emitState();
+      return;
+    }
+
+    const wallClue = WALL_CLUES.find((c) => c.id === target);
+    if (wallClue) {
+      this.setScreen('clue');
+      this.callbacks.onInspectClue(wallClue);
       return;
     }
 
@@ -1048,10 +1327,10 @@ export class EscapeWorld3D {
     if (target === 'tunnel') {
       if (this.state.tunnelPercent >= 100) {
         if (!this.state.hasFlightPass) {
-          this.showToast('Tunnel 100%! Buy the Flight Pass at the Trade Desk first!', '#fbbf24', 2.6);
+          this.showToast('Tunnel 100%! Buy the Chengdu Plane Pass at the Travel Plan Desk first!', '#fbbf24', 4.5);
           return;
         }
-        this.callbacks.onTriggerWordBoost('final_escape', '✈️ CAST FINAL SENTENCE TO FLY TO CHENGDU!');
+        this.callbacks.onTriggerWordBoost('final_escape', '✈️ SAY THE FINAL SENTENCE TO FLY TO CHENGDU!');
         return;
       }
       this.performDig();
@@ -1065,8 +1344,12 @@ export class EscapeWorld3D {
     }
 
     if (target === 'safe' && !this.state.safeCracked) {
-      // Do NOT crack safe or rotate door until the word challenge actually succeeds!
-      this.callbacks.onTriggerWordBoost('safe', '🔐 CRACK WALL SAFE (+50 COINS!)');
+      // Do NOT crack safe or rotate door until the clue word challenge actually succeeds!
+      this.callbacks.onTriggerWordBoost(
+        'safe',
+        '🔐 SOLVE WALL SAFE CLUE (+50 COINS!)',
+        this.state.safeWordId
+      );
       return;
     }
   }
@@ -1094,40 +1377,68 @@ export class EscapeWorld3D {
     this.swingTimer = 0.28;
     this.recoilOffset = 0.06;
 
-    const isCrit = this.state.digCritPhase >= 0.38 && this.state.digCritPhase <= 0.62;
-    const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+    const isCrit = this.state.digCritPhase >= 0.34 && this.state.digCritPhase <= 0.66;
+    const prevPercent = this.state.tunnelPercent;
+    const layer = Math.min(3, Math.floor(prevPercent / 25));
 
     const layerResist =
-      layer >= 2 && this.state.toolLevel < 3 ? 0.55 : layer >= 1 && this.state.toolLevel < 2 ? 0.7 : 1.0;
-    const gain = Math.max(2, Math.round(tool.power * layerResist * (isCrit ? 1.85 : 1)));
-    this.state.tunnelPercent = Math.min(100, this.state.tunnelPercent + gain);
+      layer >= 2 && this.state.toolLevel < 3 ? 0.58 : layer >= 1 && this.state.toolLevel < 2 ? 0.72 : 1.0;
+    const gain = Math.max(3, Math.round(tool.power * layerResist * (isCrit ? 1.75 : 1)));
+    this.state.tunnelPercent = Math.min(100, prevPercent + gain);
 
     sfx.playDig(layer, this.state.toolLevel, isCrit);
-    this.spawnDirtBurst(layer, isCrit ? 16 : 9);
+    this.spawnDirtBurst(layer, isCrit ? 14 : 8);
     this.refreshTunnelVisuals();
 
-    const findChance = isCrit ? 0.78 : 0.45;
+    // Story Layer Milestones (Lesson 15 -> 16 -> 17 -> 18)
+    let triggeredMilestone = false;
+    const reachedTier =
+      this.state.tunnelPercent >= 100
+        ? 4
+        : this.state.tunnelPercent >= 75
+          ? 3
+          : this.state.tunnelPercent >= 50
+            ? 2
+            : this.state.tunnelPercent >= 25
+              ? 1
+              : 0;
+    if (reachedTier > this.unlockedLayer) {
+      this.unlockedLayer = reachedTier;
+      const chap = TUNNEL_CHAPTERS[reachedTier - 1];
+      if (chap) {
+        triggeredMilestone = true;
+        sfx.playUpgrade();
+        this.showDialogue(chap.clearSpeaker, chap.clearLine, '#fde047', 6.5);
+        speech.speak(chap.clearSpeak, 0.82);
+        if (reachedTier === 4) {
+          this.showToast('🎉 TUNNEL 100%! Buy the Plane Pass & fly to Chengdu!', '#34d399', 5.5);
+        }
+      }
+    }
+
+    const findChance = isCrit ? 0.82 : 0.52;
     if (Math.random() < findChance) {
       if (this.state.bag.length < this.state.bagMax) {
         const pool = LOOT_TABLE[layer];
         const loot = pool[Math.floor(Math.random() * pool.length)];
         this.state.bag.push(loot);
         sfx.playTreasure();
+        const isWanted = loot.wordId === this.state.wantedWordId;
+        const wantedTag = isWanted ? ' · ⭐ 2× WANTED!' : '';
         this.showToast(
-          `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${loot.emoji} ${loot.name} (+${loot.value}🪙)!`,
+          `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${loot.emoji} ${loot.name} [${loot.wordEn}] (+${loot.value}🪙${wantedTag})`,
           '#fde047',
-          2.2
+          4.6
         );
+        if (!triggeredMilestone) {
+          this.showDialogue(`🔊 Word Found: "${loot.wordEn}"`, `“${loot.clueSentence}”`, '#67e8f9', 5.0);
+          speech.speakAmbient(loot.wordEn, 0.82, 1300);
+        }
       } else {
-        this.showToast('🎒 Backpack FULL! Sell at Trade Desk or Expand Bag!', '#fb923c', 2.4);
+        this.showToast('🎒 Bag is FULL! Sell at the Travel Plan Desk or get +5 Bag Slots!', '#fb923c', 4.4);
       }
-    } else if (isCrit) {
-      this.showToast(`⚡ CRITICAL DIG! Tunnel +${gain}%!`, '#34d399', 1.6);
-    }
-
-    if (this.state.tunnelPercent >= 100) {
-      sfx.playUpgrade();
-      this.showToast('🎉 TUNNEL 100%! Buy Flight Pass at Trade Desk & ESCAPE!', '#34d399', 4.5);
+    } else if (isCrit && !triggeredMilestone) {
+      this.showToast(`⚡ SUPER DIG! Tunnel +${gain}%!`, '#34d399', 2.8);
     }
 
     this.emitState();
@@ -1157,15 +1468,42 @@ export class EscapeWorld3D {
     }
   }
 
-  public sellAllLoot(): number {
-    if (this.state.bag.length === 0) return 0;
-    const total = this.state.bag.reduce((s, item) => s + item.value, 0);
+  public sellAllLoot(): { total: number; bonusCount: number; soldWantedWord?: string } {
+    if (this.state.bag.length === 0) return { total: 0, bonusCount: 0 };
+    let total = 0;
+    let bonusCount = 0;
+    const wantedWord = UNIT5_WORDS.find((w) => w.id === this.state.wantedWordId);
+
+    for (const item of this.state.bag) {
+      if (item.wordId === this.state.wantedWordId) {
+        total += item.value * 2;
+        bonusCount += 1;
+      } else {
+        total += item.value;
+      }
+    }
+
     this.state.coins += total;
     this.state.bag = [];
     sfx.playCoin();
-    this.showToast(`Sold all treasures for +${total} 🪙 Coins!`, '#fde047', 2.4);
+
+    if (bonusCount > 0 && wantedWord) {
+      this.wantedCursor = (this.wantedCursor + 1) % UNIT5_WORDS.length;
+      this.state.wantedWordId = UNIT5_WORDS[this.wantedCursor].id;
+      this.showToast(`⭐ 2× WANTED "${wantedWord.en}" BONUS! Sold all for +${total} 🪙!`, '#fde047', 4.8);
+      this.showDialogue(
+        `🧑‍🔧 Friend at Desk`,
+        `Great "${wantedWord.en}"! "${wantedWord.exampleSentence}"`,
+        '#fde047',
+        5.5
+      );
+      speech.speakAmbient(wantedWord.exampleSentence, 0.84, 600);
+    } else {
+      this.showToast(`Sold all items for +${total} 🪙 Coins!`, '#fde047', 4.0);
+    }
+
     this.emitState();
-    return total;
+    return { total, bonusCount, soldWantedWord: bonusCount > 0 ? wantedWord?.en : undefined };
   }
 
   public buyToolUpgrade(): boolean {
@@ -1188,7 +1526,14 @@ export class EscapeWorld3D {
     this.state.coins -= 60;
     this.state.hasFlightPass = true;
     sfx.playUpgrade();
-    this.showToast('✈️ Got CHENGDU FLIGHT PASS! Reach 100% Tunnel to escape!', '#34d399', 3.5);
+    this.showToast('✈️ Got CHENGDU PLANE PASS! Dig to 100% and fly there!', '#34d399', 5.0);
+    this.showDialogue(
+      '🧑‍🔧 Friend at Desk · Lesson 17',
+      'Awesome! "We will have a one-day trip around Chengdu!"',
+      '#34d399',
+      6.0
+    );
+    speech.speak('We will have a one-day trip around Chengdu.', 0.84);
     this.emitState();
     return true;
   }
@@ -1224,16 +1569,19 @@ export class EscapeWorld3D {
     } else if (rewardType === 'escape_guard') {
       this.guardBustedCooldown = 8;
       this.guardStopTimer = 0;
-      this.guardPatrolTimer = 20;
+      this.guardGraceTimer = 0;
+      this.guardPatrolTimer = 28;
+      this.guardSpokeThisPass = false;
       this.guardGroup.position.x = -9;
       this.state.guardStatus = 'safe';
       this.state.rugOpen = false;
       this.refreshTunnelVisuals();
-      this.showToast(`😎 "${wordEn}" -> Guard distracted! You are safe!`, '#34d399', 3.0);
+      this.showToast(`😎 "${wordEn}" -> Guard walked away! You are safe!`, '#34d399', 4.5);
     } else if (rewardType === 'distract_guard') {
-      this.guardDistractTimer = 10;
+      this.guardDistractTimer = 14;
       this.guardStopTimer = 0;
-      this.showToast('📢 P2 Partner distracted the Guard (+10s safe)!', '#fbbf24', 3.0);
+      this.guardGraceTimer = 0;
+      this.showToast('📢 P2 Partner called the Guard away (+14s safe)!', '#fbbf24', 4.5);
     } else if (rewardType === 'final_escape') {
       this.cancelPendingEscapeTimer();
       this.escapeAnimTimer = 2.2;
@@ -1254,12 +1602,14 @@ export class EscapeWorld3D {
     this.state.coins = Math.max(0, this.state.coins - 15);
     this.guardBustedCooldown = 8;
     this.guardStopTimer = 0;
-    this.guardPatrolTimer = 18;
+    this.guardGraceTimer = 0;
+    this.guardPatrolTimer = 28;
+    this.guardSpokeThisPass = false;
     this.guardGroup.position.x = -9;
     this.state.guardStatus = 'safe';
     this.state.rugOpen = false;
     this.refreshTunnelVisuals();
-    this.showToast('Paid 15 Coins fine. Hide the rug next time!', '#fb923c', 2.5);
+    this.showToast('Paid 15 Coins. Close the Panda Rug [R] next time!', '#fb923c', 4.0);
     this.setScreen('playing');
   }
 
@@ -1287,6 +1637,15 @@ export class EscapeWorld3D {
       }
     }
 
+    if (this.dialogueTimer > 0) {
+      this.dialogueTimer = Math.max(0, this.dialogueTimer - dt);
+      if (this.dialogueTimer === 0 && this.state.dialogueText) {
+        this.state.dialogueSpeaker = '';
+        this.state.dialogueText = '';
+        this.emitState();
+      }
+    }
+
     if (this.escapeAnimTimer > 0) {
       this.escapeAnimTimer = Math.max(0, this.escapeAnimTimer - dt);
       this.camera.position.y -= dt * 1.4;
@@ -1308,7 +1667,7 @@ export class EscapeWorld3D {
     this.updateParticles(dt);
 
     this.camera.position.copy(this.playerPos);
-    this.camera.position.y += Math.sin(this.bobPhase) * 0.045 - this.recoilOffset;
+    this.camera.position.y += Math.sin(this.bobPhase) * 0.028 - this.recoilOffset;
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch;
@@ -1332,8 +1691,8 @@ export class EscapeWorld3D {
       this.clearRemoteMove();
     }
 
-    if (this.keys.has('KeyQ')) this.yaw += 2.1 * dt;
-    if (this.keys.has('KeyE')) this.yaw -= 2.1 * dt;
+    if (this.keys.has('KeyQ')) this.yaw += 1.65 * dt;
+    if (this.keys.has('KeyE')) this.yaw -= 1.65 * dt;
 
     let fwd = 0;
     let strafe = 0;
@@ -1353,7 +1712,7 @@ export class EscapeWorld3D {
         fwd /= len;
         strafe /= len;
       }
-      const speed = 3.2;
+      const speed = 2.75;
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);
       const dx = (-sin * fwd + cos * strafe) * speed * dt;
@@ -1367,15 +1726,16 @@ export class EscapeWorld3D {
         resolveCircleAABB(this.playerPos, 0.34, box);
       }
 
-      this.bobPhase += dt * 10.5;
+      this.bobPhase += dt * 8.2;
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
-        this.stepTimer = 0.42;
+        this.stepTimer = 0.48;
         sfx.playStep();
       }
     }
 
-    this.state.digCritPhase = 0.5 + Math.sin(performance.now() * 0.0055) * 0.5;
+    // Calm, easy-to-time gold sweet-spot needle!
+    this.state.digCritPhase = 0.5 + Math.sin(performance.now() * 0.003) * 0.5;
   }
 
   private updateRugAnim(dt: number): void {
@@ -1417,12 +1777,15 @@ export class EscapeWorld3D {
 
     if (this.guardStopTimer > 0) {
       this.guardStopTimer -= dt;
-      this.guardGroup.rotation.y = Math.sin(performance.now() * 0.0025) * 0.55;
+      if (this.guardGraceTimer > 0) {
+        this.guardGraceTimer = Math.max(0, this.guardGraceTimer - dt);
+      }
+      this.guardGroup.rotation.y = Math.sin(performance.now() * 0.002) * 0.52;
       this.state.guardStatus = 'watching';
       this.state.guardDistance = 0;
 
       const caught = this.state.rugOpen || (this.state.toolLevel > 0 && !this.state.toolStowed);
-      if (caught && this.guardBustedCooldown <= 0) {
+      if (caught && this.guardGraceTimer <= 0 && this.guardBustedCooldown <= 0) {
         this.state.guardStatus = 'alert';
         this.guardBustedCooldown = 5;
         sfx.playAlarm();
@@ -1435,27 +1798,39 @@ export class EscapeWorld3D {
         this.guardRewardedPass = true;
         this.state.coins += 5;
         sfx.playCoin();
-        this.showToast('👀 Guard passed! Stealth Bonus +5 🪙!', '#34d399', 2.4);
+        const line = GUARD_LEAVE_LINES[this.guardPassCount % GUARD_LEAVE_LINES.length];
+        this.showDialogue('🤖 Guard Robot', `“${line.text}”`, '#34d399', 4.8);
+        speech.speakAmbient(line.speak, 0.84, 1000);
+        this.showToast('👀 Nice hiding! Guard passed (+5 🪙)', '#34d399', 3.6);
       }
       return;
     }
 
     this.guardPatrolTimer -= dt;
     if (this.guardPatrolTimer <= 0) {
-      this.guardGroup.position.x += dt * 2.2;
+      // Calm walk speed (1.55 m/s) gives kids plenty of time to press R & H!
+      this.guardGroup.position.x += dt * 1.55;
       this.guardGroup.rotation.y = Math.PI / 2;
 
       const distToCenter = Math.abs(this.guardGroup.position.x);
       this.state.guardDistance = Math.round(distToCenter);
 
       this.guardStepTimer -= dt;
-      if (this.guardStepTimer <= 0 && distToCenter < 7) {
-        this.guardStepTimer = 0.52;
-        sfx.playGuardStep(1 - distToCenter / 7);
+      if (this.guardStepTimer <= 0 && distToCenter < 7.5) {
+        this.guardStepTimer = 0.65;
+        sfx.playGuardStep(1 - distToCenter / 7.5);
+      }
+
+      if (distToCenter < 6.2 && !this.guardSpokeThisPass && !this.guardRewardedPass) {
+        this.guardSpokeThisPass = true;
+        const line = GUARD_APPROACH_LINES[this.guardPassCount % GUARD_APPROACH_LINES.length];
+        this.showDialogue('🤖 Guard Robot (Coming!)', `“${line.text}”`, '#fbbf24', 5.2);
+        speech.speakAmbient(line.speak, 0.84, 900);
       }
 
       if (distToCenter < 0.25 && !this.guardRewardedPass) {
         this.guardStopTimer = 3.8;
+        this.guardGraceTimer = 0.95;
         this.guardGroup.rotation.y = 0;
         this.state.guardStatus = 'watching';
         return;
@@ -1463,10 +1838,12 @@ export class EscapeWorld3D {
 
       if (this.guardGroup.position.x > 8.5) {
         this.guardGroup.position.x = -8.5;
-        this.guardPatrolTimer = 20;
+        this.guardPatrolTimer = 28;
         this.guardRewardedPass = false;
+        this.guardSpokeThisPass = false;
+        this.guardPassCount += 1;
         this.state.guardStatus = 'safe';
-      } else if (distToCenter < 4.5 && !this.guardRewardedPass) {
+      } else if (distToCenter < 6.2 && !this.guardRewardedPass) {
         this.state.guardStatus = 'coming';
       } else {
         this.state.guardStatus = 'safe';

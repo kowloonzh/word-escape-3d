@@ -12,7 +12,7 @@ export type BoostRewardType =
   | 'distract_guard'
   | 'final_escape';
 
-export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'busted' | 'victory';
+export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'clue' | 'busted' | 'victory';
 
 export interface WordChallengePayload {
   challengeId: string;
@@ -87,7 +87,8 @@ export interface ControllerActionMsg {
     | 'boost_coins'
     | 'distract_guard'
     | 'send_energy'
-    | 'escape_guard';
+    | 'escape_guard'
+    | 'close_clue';
 }
 
 export interface WordInputMsg {

@@ -5,7 +5,13 @@ import type {
   WordChallengePayload
 } from '../shared/protocol.js';
 import { UNIT5_WORDS } from './data/unit5.js';
-import { EscapeWorld3D, TOOLS, type EscapeState } from './game/escapeWorld.js';
+import {
+  EscapeWorld3D,
+  TOOLS,
+  TUNNEL_CHAPTERS,
+  type EscapeState,
+  type WallClueDef
+} from './game/escapeWorld.js';
 import { sfx } from './game/sfx.js';
 import { ProgressiveWordEngine, speech } from './learning/wordEngine.js';
 
@@ -16,6 +22,7 @@ const hudLayer = document.getElementById('hud-layer')!;
 const screenTitle = document.getElementById('screen-title')!;
 const screenWordBoost = document.getElementById('screen-word-boost')!;
 const screenShop = document.getElementById('screen-shop')!;
+const screenClue = document.getElementById('screen-clue')!;
 const screenBusted = document.getElementById('screen-busted')!;
 const screenWordBook = document.getElementById('screen-word-book')!;
 const screenVictory = document.getElementById('screen-victory')!;
@@ -34,6 +41,16 @@ const interactCallout = document.getElementById('interact-callout')!;
 const critBarWrap = document.getElementById('crit-bar-wrap')!;
 const critNeedle = document.getElementById('crit-needle')!;
 const toastBanner = document.getElementById('toast-banner')!;
+const dialogueBanner = document.getElementById('dialogue-banner')!;
+const dialogueSpeaker = document.getElementById('dialogue-speaker')!;
+const dialogueText = document.getElementById('dialogue-text')!;
+
+// Wall Clue Modal elements
+const clueLessonBadge = document.getElementById('clue-lesson-badge')!;
+const clueImg = document.getElementById('clue-img') as HTMLImageElement;
+const clueWordsRow = document.getElementById('clue-words-row')!;
+const clueSentence = document.getElementById('clue-sentence')!;
+const clueTip = document.getElementById('clue-tip')!;
 
 // QR / Pairing elements
 const titleQrSvg = document.getElementById('title-qr-svg')!;
@@ -70,7 +87,9 @@ const btnWmHint = document.getElementById('btn-wm-hint')!;
 const wmFootTip = document.getElementById('wm-foot-tip')!;
 
 // Shop elements
+const shopWantedBar = document.getElementById('shop-wanted-bar')!;
 const shopBagSummary = document.getElementById('shop-bag-summary')!;
+const shopBagChips = document.getElementById('shop-bag-chips')!;
 const shopToolTitle = document.getElementById('shop-tool-title')!;
 const shopToolDesc = document.getElementById('shop-tool-desc')!;
 const btnBuyTool = document.getElementById('btn-buy-tool') as HTMLButtonElement;
@@ -84,6 +103,7 @@ const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
 let ws: WebSocket | null = null;
 let world: EscapeWorld3D | null = null;
 let bustedPending = false;
+let activeClue: WallClueDef | null = null;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
 
@@ -94,9 +114,11 @@ function sendWs(payload: unknown): void {
 function hideAllModals(): void {
   screenWordBoost.classList.add('hidden');
   screenShop.classList.add('hidden');
+  screenClue.classList.add('hidden');
   screenBusted.classList.add('hidden');
   screenWordBook.classList.add('hidden');
   screenVictory.classList.add('hidden');
+  activeClue = null;
 }
 
 function clearEyeTimer(): void {
@@ -106,12 +128,49 @@ function clearEyeTimer(): void {
   }
 }
 
-function openWordBoost(rewardType: BoostRewardType, label: string): void {
+function openWordBoost(rewardType: BoostRewardType, label: string, forcedWordId?: string): void {
   if (!world) return;
   screenShop.classList.add('hidden');
+  screenClue.classList.add('hidden');
   screenBusted.classList.add('hidden');
+  activeClue = null;
   world.setScreen('word_boost');
-  wordEngine.startBoost(rewardType, label);
+  wordEngine.startBoost(rewardType, label, forcedWordId);
+}
+
+function openWallClue(clue: WallClueDef): void {
+  activeClue = clue;
+  clueLessonBadge.textContent = `🖼️ ${clue.lesson.toUpperCase()} WALL PHOTO CLUE`;
+  clueImg.src = clue.imageUrl;
+  clueSentence.textContent = `“${clue.sentence}”`;
+  clueTip.textContent = clue.tip;
+
+  clueWordsRow.innerHTML = '';
+  for (const wid of clue.wordIds) {
+    const w = UNIT5_WORDS.find((x) => x.id === wid);
+    if (!w) continue;
+    const btn = document.createElement('button');
+    btn.className = 'clue-word-btn';
+    btn.innerHTML = `
+      <div class="clue-word-title">🔊 ${w.emoji} ${w.en}</div>
+      <div class="clue-word-sub">${w.syllables} · ${w.simpleClue}</div>
+    `;
+    btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.8));
+    clueWordsRow.appendChild(btn);
+  }
+
+  screenClue.classList.remove('hidden');
+  speech.speak(clue.sentence, 0.82);
+  syncHudToPhones();
+}
+
+function closeWallClue(): void {
+  activeClue = null;
+  screenClue.classList.add('hidden');
+  if (world && world.state.screen === 'clue') {
+    world.setScreen('playing');
+  }
+  syncHudToPhones();
 }
 
 function closeWordBoostModal(): void {
@@ -180,9 +239,13 @@ try {
     onOpenShop: () => {
       renderShop();
       screenShop.classList.remove('hidden');
+      speech.speakAmbient('Are we going there by plane?', 0.82, 1800);
     },
-    onTriggerWordBoost: (rewardType, label) => {
-      openWordBoost(rewardType, label);
+    onInspectClue: (clue) => {
+      openWallClue(clue);
+    },
+    onTriggerWordBoost: (rewardType, label, forcedWordId) => {
+      openWordBoost(rewardType, label, forcedWordId);
     },
     onCaughtByGuard: () => {
       bustedPending = true;
@@ -231,7 +294,8 @@ function renderHud(st: EscapeState): void {
   hudEnergyText.textContent = `${Math.floor(st.energy)} / ${st.maxEnergy}`;
 
   hudClock.textContent = `DAY ${st.day} · ${world ? world.getClockText() : '09:00'}`;
-  hudTunnel.textContent = `🕳️ TUNNEL ${Math.floor(st.tunnelPercent)}%`;
+  const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
+  hudTunnel.textContent = `🕳️ ${Math.floor(st.tunnelPercent)}% · ${TUNNEL_CHAPTERS[chapIdx].shortName}`;
   hudCoins.textContent = String(st.coins);
   hudBag.textContent = `${st.bag.length}/${st.bagMax}`;
 
@@ -240,9 +304,9 @@ function renderHud(st: EscapeState): void {
 
   hudGuard.className = `guard-pill ${st.guardStatus}`;
   if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 GUARD SAFE (${st.guardDistance}m)`;
-  else if (st.guardStatus === 'coming') hudGuard.textContent = `🟡 GUARD COMING! HIDE RUG [R] & TOOL [H]!`;
-  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 GUARD WATCHING! DON'T MOVE!`;
-  else hudGuard.textContent = `🚨 BUSTED!`;
+  else if (st.guardStatus === 'coming') hudGuard.textContent = `🟡 GUARD COMING! PRESS [R] & [H]!`;
+  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 GUARD LOOKING! STAY HIDDEN!`;
+  else hudGuard.textContent = `🚨 CAUGHT!`;
 
   crosshairDot.classList.toggle('active', Boolean(st.interactTarget));
   interactCallout.classList.toggle('hidden', !st.interactPrompt || st.screen !== 'playing');
@@ -258,6 +322,14 @@ function renderHud(st: EscapeState): void {
     toastBanner.textContent = st.toastText;
     toastBanner.style.borderColor = st.toastColor;
     toastBanner.style.color = st.toastColor;
+  }
+
+  const showDialogue = Boolean(st.dialogueText) && st.screen === 'playing';
+  dialogueBanner.classList.toggle('hidden', !showDialogue);
+  if (showDialogue) {
+    dialogueSpeaker.textContent = st.dialogueSpeaker;
+    dialogueText.textContent = st.dialogueText;
+    dialogueBanner.style.borderColor = st.dialogueAccent;
   }
 }
 
@@ -294,9 +366,12 @@ function renderWordModal(p: WordChallengePayload | null): void {
     return;
   }
 
-  wmPrompt.textContent = p.solved ? `✓ ${p.en}` : p.prompt;
-  wmSentence.classList.toggle('hidden', !p.sentenceDisplay);
-  if (p.sentenceDisplay) wmSentence.textContent = p.solved ? p.exampleSentence : p.sentenceDisplay;
+  wmPrompt.textContent = p.solved ? `✓ GREAT JOB! "${p.en}"` : p.prompt;
+  const showSentenceBox = Boolean(p.sentenceDisplay) || Boolean(p.solved && p.exampleSentence);
+  wmSentence.classList.toggle('hidden', !showSentenceBox);
+  if (showSentenceBox) {
+    wmSentence.textContent = p.solved ? `🔊 “${p.exampleSentence}”` : p.sentenceDisplay || '';
+  }
 
   const isSpell = Boolean(p.typedLetters);
   const isSentence = Boolean(p.selectedIndices);
@@ -355,15 +430,29 @@ function renderWordModal(p: WordChallengePayload | null): void {
 function renderShop(): void {
   if (!world) return;
   const st = world.state;
-  const totalLoot = st.bag.reduce((s, x) => s + x.value, 0);
+  const wantedWord = UNIT5_WORDS.find((w) => w.id === st.wantedWordId);
+  if (wantedWord) {
+    shopWantedBar.innerHTML = `⭐ WANTED TODAY: <strong>${wantedWord.emoji} ${wantedWord.en}</strong> (2× COINS!) · “${wantedWord.exampleSentence}”`;
+  }
+
+  const totalLoot = st.bag.reduce((s, x) => s + (x.wordId === st.wantedWordId ? x.value * 2 : x.value), 0);
   shopBagSummary.textContent =
     st.bag.length > 0
-      ? `🎒 Backpack (${st.bag.length}/${st.bagMax}): ${st.bag.map((b) => b.emoji).join(' ')} = ${totalLoot} 🪙`
-      : `🎒 Backpack is empty (0/${st.bagMax}). Dig under the Panda Rug!`;
+      ? `🎒 Bag (${st.bag.length}/${st.bagMax}) · Total Value = ${totalLoot} 🪙`
+      : `🎒 Bag is empty (0/${st.bagMax}). Dig under the Panda Rug to find Unit 5 items!`;
+
+  shopBagChips.innerHTML = '';
+  for (const item of st.bag) {
+    const isWanted = item.wordId === st.wantedWordId;
+    const chip = document.createElement('span');
+    chip.className = isWanted ? 'bag-chip wanted' : 'bag-chip';
+    chip.textContent = `${item.emoji} ${item.name} [${item.wordEn}] · ${isWanted ? item.value * 2 : item.value}🪙${isWanted ? ' 2×' : ''}`;
+    shopBagChips.appendChild(chip);
+  }
 
   if (st.toolLevel === 0) {
-    shopToolTitle.textContent = '🛏️ Find Starter Spoon First!';
-    shopToolDesc.textContent = 'Look under your Bed to grab the Metal Spoon before upgrading tools.';
+    shopToolTitle.textContent = '🛏️ Find Small Spoon First!';
+    shopToolDesc.textContent = 'Look under your Bed to grab the Small Spoon before buying new tools.';
     btnBuyTool.textContent = 'LOCKED (CHECK BED)';
     btnBuyTool.disabled = true;
     btnFreeTool.disabled = true;
@@ -376,21 +465,21 @@ function renderShop(): void {
       btnBuyTool.disabled = st.coins < nextTool.price;
       btnFreeTool.disabled = false;
     } else {
-      shopToolTitle.textContent = '⛏️ MAX TOOL: Cyber Laser Drill!';
-      shopToolDesc.textContent = 'You already own the ultimate digging drill!';
+      shopToolTitle.textContent = '⛏️ MAX TOOL: Super Laser Drill!';
+      shopToolDesc.textContent = 'You already have the fastest digging drill!';
       btnBuyTool.textContent = '✓ MAX LEVEL';
       btnBuyTool.disabled = true;
       btnFreeTool.disabled = true;
     }
   }
 
-  shopBagDesc.textContent = `Current capacity: ${st.bagMax} slots. Build 1 Unit 5 sentence for +5 FREE slots!`;
+  shopBagDesc.textContent = `Now holds ${st.bagMax} items. Build 1 Unit 5 sentence for +5 FREE slots!`;
   if (st.hasFlightPass) {
-    shopPassDesc.textContent = '✓ Boarding Pass ready! Dig Tunnel to 100% and crawl out!';
+    shopPassDesc.textContent = '✓ Chengdu Plane Pass ready! Dig to 100% and fly there!';
     btnBuyPass.textContent = '✓ OWNED';
     btnBuyPass.disabled = true;
   } else {
-    shopPassDesc.textContent = 'Required once Tunnel reaches 100% to fly to Chengdu!';
+    shopPassDesc.textContent = 'Buy this pass so you can fly to Chengdu when Tunnel hits 100%!';
     btnBuyPass.textContent = `🪙 BUY PASS (60 Coins)`;
     btnBuyPass.disabled = st.coins < 60;
   }
@@ -483,9 +572,19 @@ function syncHudToPhones(vibrate?: number | number[]): void {
   sendWs(msg);
 }
 
-// Keyboard shortcuts inside Word Boost Modal (ignores key repeat & button focus conflicts)
+// Keyboard shortcuts inside Word Boost Modal & Wall Clue Modal
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || !wordEngine.isActive()) return;
+  if (e.repeat) return;
+
+  if (activeClue) {
+    if (e.code === 'Escape' || e.code === 'KeyF') {
+      e.preventDefault();
+      closeWallClue();
+    }
+    return;
+  }
+
+  if (!wordEngine.isActive()) return;
   const payload = wordEngine.getPayload();
   if (!payload) return;
 
@@ -553,6 +652,13 @@ document.getElementById('btn-wm-close')!.addEventListener('click', () => closeWo
 document.getElementById('btn-shop-close')!.addEventListener('click', () => {
   screenShop.classList.add('hidden');
   world?.setScreen('playing');
+});
+
+// Wall Clue Controls
+document.getElementById('btn-clue-close')!.addEventListener('click', () => closeWallClue());
+document.getElementById('btn-clue-done')!.addEventListener('click', () => closeWallClue());
+document.getElementById('btn-clue-hear')!.addEventListener('click', () => {
+  if (activeClue) speech.speak(activeClue.sentence, 0.8);
 });
 document.getElementById('btn-shop-sell')!.addEventListener('click', () => {
   world?.sellAllLoot();
@@ -661,7 +767,12 @@ function connectHostWs(): void {
       }
 
       if (msg.action === 'escape_guard' && scr === 'busted') {
-        openWordBoost('escape_guard', '😎 DISTRACT GUARD & ESCAPE FREE!');
+        openWordBoost('escape_guard', '😎 ANSWER 1 WORD & SLIP PAST (FREE!)');
+        return;
+      }
+
+      if (msg.action === 'close_clue' && scr === 'clue') {
+        closeWallClue();
         return;
       }
 
