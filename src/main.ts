@@ -1,6 +1,7 @@
 import type {
   BoostRewardType,
   GameHudSync,
+  RoomInfoMsg,
   ServerToClientMsg,
   WordChallengePayload
 } from '../shared/protocol.js';
@@ -60,6 +61,12 @@ const qrPopover = document.getElementById('qr-popover')!;
 const qrPopSvg = document.getElementById('qr-pop-svg')!;
 const qrPopUrl = document.getElementById('qr-pop-url')!;
 const qrCount = document.getElementById('qr-count')!;
+const titleNetRow = document.getElementById('title-net-row')!;
+const popNetRow = document.getElementById('pop-net-row')!;
+const btnTitleLan = document.getElementById('btn-title-lan')!;
+const btnTitleTs = document.getElementById('btn-title-ts')!;
+const btnPopLan = document.getElementById('btn-pop-lan')!;
+const btnPopTs = document.getElementById('btn-pop-ts')!;
 
 // Word Boost Modal elements
 const wordModal = document.getElementById('word-modal')!;
@@ -107,6 +114,40 @@ let activeClue: WallClueDef | null = null;
 let clueOpenedAt = 0;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
+let lastRoomInfo: RoomInfoMsg | null = null;
+let qrNetMode: 'lan' | 'tailscale' =
+  localStorage.getItem('escape_chengdu_qr_net') === 'tailscale' ? 'tailscale' : 'lan';
+
+function renderRoomQr(): void {
+  if (!lastRoomInfo) return;
+  const hasTs = Boolean(lastRoomInfo.tailscaleQrSvg && lastRoomInfo.tailscaleUrl);
+  titleNetRow.classList.toggle('hidden', !hasTs);
+  popNetRow.classList.toggle('hidden', !hasTs);
+
+  const useTs = hasTs && qrNetMode === 'tailscale';
+  const svg = useTs ? lastRoomInfo.tailscaleQrSvg! : lastRoomInfo.qrSvg;
+  const url = useTs ? lastRoomInfo.tailscaleUrl! : lastRoomInfo.controllerUrl;
+
+  titleQrSvg.innerHTML = svg;
+  titleQrUrl.textContent = url;
+  qrPopSvg.innerHTML = svg;
+  qrPopUrl.textContent = url;
+
+  btnTitleLan.classList.toggle('active', !useTs);
+  btnTitleTs.classList.toggle('active', useTs);
+  btnPopLan.classList.toggle('active', !useTs);
+  btnPopTs.classList.toggle('active', useTs);
+}
+
+function setQrNetMode(mode: 'lan' | 'tailscale'): void {
+  qrNetMode = mode;
+  try {
+    localStorage.setItem('escape_chengdu_qr_net', mode);
+  } catch {
+    // ignore
+  }
+  renderRoomQr();
+}
 
 function sendWs(payload: unknown): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
@@ -725,6 +766,10 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = sfx.muted ? '🔇' : '🔊';
 });
 document.getElementById('btn-qr')!.addEventListener('click', () => qrPopover.classList.toggle('hidden'));
+btnTitleLan.addEventListener('click', () => setQrNetMode('lan'));
+btnTitleTs.addEventListener('click', () => setQrNetMode('tailscale'));
+btnPopLan.addEventListener('click', () => setQrNetMode('lan'));
+btnPopTs.addEventListener('click', () => setQrNetMode('tailscale'));
 document.getElementById('btn-fs')!.addEventListener('click', () => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   else document.exitFullscreen?.().catch(() => {});
@@ -750,10 +795,11 @@ function connectHostWs(): void {
     }
     if (msg.type === 'room_info') {
       sessionStorage.setItem('escape_chengdu_room', msg.roomId);
-      titleQrSvg.innerHTML = msg.qrSvg;
-      titleQrUrl.textContent = msg.controllerUrl;
-      qrPopSvg.innerHTML = msg.qrSvg;
-      qrPopUrl.textContent = msg.controllerUrl;
+      lastRoomInfo = msg;
+      if (msg.tailscaleIp && location.hostname === msg.tailscaleIp) {
+        qrNetMode = 'tailscale';
+      }
+      renderRoomQr();
       qrCount.textContent = String(msg.controllersConnected);
 
       if (msg.controllersConnected > 0) {

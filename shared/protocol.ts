@@ -104,6 +104,9 @@ export interface RoomInfoMsg {
   roomId: string;
   controllerUrl: string;
   qrSvg: string;
+  tailscaleUrl?: string;
+  tailscaleQrSvg?: string;
+  tailscaleIp?: string;
   controllersConnected: number;
   assignedSlot?: PlayerSlot;
   occupiedSlots: PlayerSlot[];

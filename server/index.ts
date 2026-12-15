@@ -13,20 +13,39 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT || 3001);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-function getLanIp(): string {
+function isTailscaleIp(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  return parts.length === 4 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+}
+
+function getNetworkHosts(): { lanIp: string; tailscaleIp: string | null } {
+  const override = (process.env.PUBLIC_HOST || '').trim();
   const nets = os.networkInterfaces();
-  const candidates: string[] = [];
+  const lanCandidates: string[] = [];
+  let tailscaleIp: string | null = null;
+
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) candidates.push(net.address);
+      if (net.family === 'IPv4' && !net.internal) {
+        if (isTailscaleIp(net.address)) {
+          if (!tailscaleIp || /tailscale/i.test(name)) tailscaleIp = net.address;
+        } else {
+          lanCandidates.push(net.address);
+        }
+      }
     }
   }
-  const home = candidates.find(
+
+  if (override) {
+    return { lanIp: override, tailscaleIp: tailscaleIp && tailscaleIp !== override ? tailscaleIp : null };
+  }
+
+  const home = lanCandidates.find(
     (ip) => ip.startsWith('192.168.0.') || ip.startsWith('192.168.1.') || ip.startsWith('192.168.')
   );
-  if (home) return home;
-  const corp = candidates.find((ip) => ip.startsWith('10.') && !ip.startsWith('10.0.2.'));
-  return corp || candidates[0] || '127.0.0.1';
+  const corp = lanCandidates.find((ip) => ip.startsWith('10.') && !ip.startsWith('10.0.2.'));
+  const lanIp = home || corp || lanCandidates[0] || tailscaleIp || '127.0.0.1';
+  return { lanIp, tailscaleIp: tailscaleIp && tailscaleIp !== lanIp ? tailscaleIp : null };
 }
 
 function generateRoomCode(): string {
@@ -64,20 +83,30 @@ function isSlotOccupiedByOther(room: Room, slot: PlayerSlot, self: WebSocket): b
   return false;
 }
 
-async function broadcastRoomInfo(room: Room, lanIp: string): Promise<void> {
+async function broadcastRoomInfo(room: Room, lanIp: string, tailscaleIp: string | null): Promise<void> {
   const controllerUrl = `http://${lanIp}:${PORT}/controller.html?room=${room.id}`;
-  const qrSvg = await QRCode.toString(controllerUrl, {
-    type: 'svg',
+  const qrOpts = {
+    type: 'svg' as const,
     margin: 1,
     width: 150,
     color: { dark: '#0b1221', light: '#ffffff' }
-  });
+  };
+  const qrSvg = await QRCode.toString(controllerUrl, qrOpts);
+  let tailscaleUrl: string | undefined;
+  let tailscaleQrSvg: string | undefined;
+  if (tailscaleIp) {
+    tailscaleUrl = `http://${tailscaleIp}:${PORT}/controller.html?room=${room.id}`;
+    tailscaleQrSvg = await QRCode.toString(tailscaleUrl, qrOpts);
+  }
   const occupiedSlots = Array.from(new Set(Array.from(room.controllers.values()).map((c) => c.slot))).sort() as PlayerSlot[];
   const base: RoomInfoMsg = {
     type: 'room_info',
     roomId: room.id,
     controllerUrl,
     qrSvg,
+    tailscaleUrl,
+    tailscaleQrSvg,
+    tailscaleIp: tailscaleIp || undefined,
     controllersConnected: room.controllers.size,
     occupiedSlots
   };
@@ -136,7 +165,7 @@ function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): v
 }
 
 async function main() {
-  const lanIp = getLanIp();
+  const { lanIp, tailscaleIp } = getNetworkHosts();
   let vite: Awaited<ReturnType<typeof createViteServer>> | null = null;
   if (!IS_PROD) {
     vite = await createViteServer({
@@ -149,7 +178,7 @@ async function main() {
   const server = http.createServer((req, res) => {
     if (req.url === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, lanIp, port: PORT, rooms: rooms.size }));
+      res.end(JSON.stringify({ ok: true, lanIp, tailscaleIp, port: PORT, rooms: rooms.size }));
       return;
     }
     if (vite) {
@@ -191,7 +220,7 @@ async function main() {
           if (prevHost && prevHost !== ws && prevHost.readyState === WebSocket.OPEN) {
             prevHost.close(4001, 'Replaced by newer host connection');
           }
-          await broadcastRoomInfo(room, lanIp);
+          await broadcastRoomInfo(room, lanIp, tailscaleIp);
         } else {
           const slot = pickFreeSlot(room);
           if (slot === null) {
@@ -202,7 +231,7 @@ async function main() {
           joinedRoom = room;
           room.controllers.set(ws, { ws, slot });
           // Send authoritative room_info (with assignedSlot) BEFORE replaying cached HUD!
-          await broadcastRoomInfo(room, lanIp);
+          await broadcastRoomInfo(room, lanIp, tailscaleIp);
           if (room.lastHud && ws.readyState === WebSocket.OPEN) {
             ws.send(room.lastHud);
           }
@@ -217,7 +246,7 @@ async function main() {
         if (meta && (msg.slot === 1 || msg.slot === 2)) {
           if (isSlotOccupiedByOther(joinedRoom, msg.slot, ws)) {
             sendJson(ws, { type: 'error', message: `P${msg.slot} is already taken by another phone` });
-            await broadcastRoomInfo(joinedRoom, lanIp);
+            await broadcastRoomInfo(joinedRoom, lanIp, tailscaleIp);
             return;
           }
           const oldSlot = meta.slot;
@@ -225,7 +254,7 @@ async function main() {
           if (oldSlot === 1 && msg.slot !== 1) {
             sendJson(joinedRoom.host, { type: 'controller_left', slot: 1 });
           }
-          await broadcastRoomInfo(joinedRoom, lanIp);
+          await broadcastRoomInfo(joinedRoom, lanIp, tailscaleIp);
         }
         return;
       }
@@ -265,7 +294,7 @@ async function main() {
       if (!joinedRoom.host && joinedRoom.controllers.size === 0) {
         rooms.delete(joinedRoom.id);
       } else {
-        await broadcastRoomInfo(joinedRoom, lanIp);
+        await broadcastRoomInfo(joinedRoom, lanIp, tailscaleIp);
       }
     });
   });
@@ -275,6 +304,9 @@ async function main() {
     console.log('  ESCAPE TO CHENGDU · 3D First-Person Escape');
     console.log(`  PC / Mac Screen : http://localhost:${PORT}`);
     console.log(`  LAN / TV Screen : http://${lanIp}:${PORT}`);
+    if (tailscaleIp) {
+      console.log(`  Tailscale URL   : http://${tailscaleIp}:${PORT}`);
+    }
     console.log('================================================\n');
   });
 }
