@@ -5,13 +5,19 @@ import type {
   ServerToClientMsg,
   WordChallengePayload
 } from '../shared/protocol.js';
-import { getLevelDef, UNIT5_LEVELS, UNIT5_WORDS, type LevelId } from './data/unit5.js';
+import {
+  ALL_UNITS,
+  findWordById,
+  getUnitDef,
+  getUnitLevelDef,
+  isValidUnitId,
+  type LevelId,
+  type UnitId
+} from './data/curriculum.js';
 import {
   EscapeWorld3D,
   getLevelClues,
-  SCENE_THEMES,
-  TOOLS,
-  TUNNEL_LAYER_NAMES,
+  getSceneTheme,
   type EscapeState,
   type WallClueDef
 } from './game/escapeWorld.js';
@@ -32,7 +38,11 @@ const screenFlight = document.getElementById('screen-flight')!;
 const screenVictory = document.getElementById('screen-victory')!;
 
 // Flight Cutscene elements
+const flightCodeBadge = document.getElementById('flight-code-badge')!;
 const flightStatusBadge = document.getElementById('flight-status-badge')!;
+const flightWindowImg = document.getElementById('flight-window-img') as HTMLImageElement;
+const flightFromLabel = document.getElementById('flight-from-label')!;
+const flightToLabel = document.getElementById('flight-to-label')!;
 const flightRoutePct = document.getElementById('flight-route-pct')!;
 const flightRouteFill = document.getElementById('flight-route-fill')!;
 const flightRoutePlane = document.getElementById('flight-route-plane')!;
@@ -52,7 +62,11 @@ const hudTool = document.getElementById('hud-tool')!;
 const crosshairDot = document.getElementById('crosshair-dot')!;
 const interactCallout = document.getElementById('interact-callout')!;
 const critBarWrap = document.getElementById('crit-bar-wrap')!;
+const critLabel = document.getElementById('crit-label')!;
 const critNeedle = document.getElementById('crit-needle')!;
+const btnQuickRug = document.getElementById('btn-quick-rug')!;
+const bustedTitle = document.getElementById('busted-title')!;
+const bustedDesc = document.getElementById('busted-desc')!;
 const toastBanner = document.getElementById('toast-banner')!;
 const dialogueBanner = document.getElementById('dialogue-banner')!;
 const dialogueSpeaker = document.getElementById('dialogue-speaker')!;
@@ -122,15 +136,28 @@ const shopToolDesc = document.getElementById('shop-tool-desc')!;
 const btnFreeTool = document.getElementById('btn-free-tool') as HTMLButtonElement;
 
 const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
+const btnWordBook = document.getElementById('btn-word-book')!;
+const titleUnitBadge = document.getElementById('title-unit-badge')!;
+const titleMainHeading = document.getElementById('title-main-heading')!;
+const titleMainSub = document.getElementById('title-main-sub')!;
+const unitSwitcher = document.getElementById('unit-switcher')!;
+const btnCrossReview = document.getElementById('btn-cross-review')!;
 const levelSelector = document.getElementById('level-selector')!;
+const wbTitle = document.getElementById('wb-title')!;
+const wbUnitTabs = document.getElementById('wb-unit-tabs')!;
 const wbTabs = document.getElementById('wb-tabs')!;
 const btnVictoryAgain = document.getElementById('btn-victory-again')!;
+const victoryImg = document.getElementById('victory-img') as HTMLImageElement;
+const victoryTitle = document.getElementById('victory-title')!;
 const victoryLevelBadge = document.getElementById('victory-level-badge')!;
 const victorySubtitle = document.getElementById('victory-subtitle')!;
 
+const savedUnitRaw = localStorage.getItem('escape_chengdu_unit');
+let selectedUnitId: UnitId = isValidUnitId(savedUnitRaw) ? savedUnitRaw : 'g5a_u5';
 const savedLevel = Number(localStorage.getItem('escape_chengdu_level') || '1');
 let selectedLevelId: LevelId =
   savedLevel === 1 || savedLevel === 2 || savedLevel === 3 || savedLevel === 4 ? savedLevel : 1;
+let wordBookUnitId: UnitId = selectedUnitId;
 let wordBookFilter: LevelId | 'all' = selectedLevelId;
 
 let ws: WebSocket | null = null;
@@ -210,40 +237,51 @@ function finishFlightToVictory(): void {
   sfx.playVictory();
   renderVictory();
   screenVictory.classList.remove('hidden');
-  speech.speak('What a nice travel plan!', 0.84);
+  const curUnitId = world?.state.unitId || selectedUnitId;
+  const curLvId = world?.state.levelId || selectedLevelId;
+  const lv = getUnitLevelDef(curUnitId, curLvId);
+  speech.speak(lv.flight.victorySpeak, 0.84);
   syncHudToPhones([60, 40, 60, 40, 140]);
 }
 
 function startFlightCutscene(): void {
   hideAllModals();
+  const curUnitId = world?.state.unitId || selectedUnitId;
+  const curLvId = world?.state.levelId || selectedLevelId;
+  const fl = getUnitLevelDef(curUnitId, curLvId).flight;
+
   screenFlight.classList.remove('hidden');
   sfx.playCabinChimeAndTakeoff();
 
-  flightStatusBadge.textContent = '🛫 TAKING OFF TO CHENGDU!';
-  flightCaptainEn.textContent = '👨‍✈️ “Are we going there by plane? YES!”';
-  flightCaptainZh.textContent = '我们坐飞机去成都啦！';
-  speech.speak('Are we going there by plane?', 0.84);
+  flightCodeBadge.textContent = `🔔 SEATBELT ON · ${fl.flightCode}`;
+  flightStatusBadge.textContent = fl.takeoffBadge;
+  flightWindowImg.src = fl.windowImageUrl;
+  flightFromLabel.textContent = fl.fromLabel;
+  flightToLabel.textContent = fl.toLabel;
+  flightCaptainEn.textContent = fl.takeoffEn;
+  flightCaptainZh.textContent = fl.takeoffZh;
+  speech.speak(fl.takeoffSpeak, 0.84);
 
   const startMs = performance.now();
   const totalMs = 5200;
   flightRouteFill.style.width = '4%';
   flightRoutePlane.style.left = '4%';
-  flightRoutePct.textContent = 'Flying to Chengdu... 4%';
+  flightRoutePct.textContent = `Flying... 4%`;
 
   flightProgressInterval = window.setInterval(() => {
     const elapsed = performance.now() - startMs;
     const pct = Math.min(100, Math.max(4, Math.round((elapsed / totalMs) * 100)));
     flightRouteFill.style.width = `${pct}%`;
     flightRoutePlane.style.left = `${pct}%`;
-    flightRoutePct.textContent = pct >= 95 ? 'Landing in Chengdu! 🐼' : `Flying to Chengdu... ${pct}%`;
+    flightRoutePct.textContent = pct >= 95 ? fl.landingText : `Flying... ${pct}%`;
   }, 120);
 
   flightTimers.push(
     window.setTimeout(() => {
-      flightStatusBadge.textContent = '☁️ ABOVE THE CLOUDS · CHENGDU AHEAD!';
-      flightCaptainEn.textContent = '🐼 “We will see the pandas in Chengdu!”';
-      flightCaptainZh.textContent = '马上降落，我们将在成都看大熊猫！';
-      speech.speak('We will see the pandas in Chengdu.', 0.84);
+      flightStatusBadge.textContent = fl.cruiseBadge;
+      flightCaptainEn.textContent = fl.cruiseEn;
+      flightCaptainZh.textContent = fl.cruiseZh;
+      speech.speak(fl.cruiseSpeak, 0.84);
     }, 2500)
   );
 
@@ -291,8 +329,9 @@ function openWallClue(clue: WallClueDef): void {
   btnClueDone.textContent = alreadyVerified ? '✓ BACK TO ROOM' : '⚡ TRY 2 QUICK QUESTIONS →';
 
   clueWordsRow.innerHTML = '';
+  clueWordsRow.classList.toggle('three-cols', clue.wordIds.length >= 3);
   for (const wid of clue.wordIds) {
-    const w = UNIT5_WORDS.find((x) => x.id === wid);
+    const w = findWordById(wid);
     if (!w) continue;
     const btn = document.createElement('button');
     btn.className = 'clue-word-btn';
@@ -364,8 +403,24 @@ function closeWordBoostModal(fromHostGesture = false): void {
   syncHudToPhones();
 }
 
+function selectUnit(unitId: UnitId): void {
+  selectedUnitId = unitId;
+  selectedLevelId = 1;
+  wordBookUnitId = unitId;
+  wordBookFilter = 1;
+  wordEngine.setUnitAndLevel(unitId, 1);
+  try {
+    localStorage.setItem('escape_chengdu_unit', unitId);
+    localStorage.setItem('escape_chengdu_level', '1');
+  } catch {
+    // ignore
+  }
+  refreshMasteryUI();
+}
+
 function selectLevel(levelId: LevelId): void {
   selectedLevelId = levelId;
+  wordBookUnitId = selectedUnitId;
   wordBookFilter = levelId;
   try {
     localStorage.setItem('escape_chengdu_level', String(levelId));
@@ -375,10 +430,12 @@ function selectLevel(levelId: LevelId): void {
   refreshMasteryUI();
 }
 
-function resetAndStartGame(levelId: LevelId = selectedLevelId): void {
+function resetAndStartGame(unitId: UnitId = selectedUnitId, levelId: LevelId = selectedLevelId): void {
   if (!world) return;
+  selectedUnitId = unitId;
   selectedLevelId = levelId;
   try {
+    localStorage.setItem('escape_chengdu_unit', unitId);
     localStorage.setItem('escape_chengdu_level', String(levelId));
   } catch {
     // ignore
@@ -386,9 +443,9 @@ function resetAndStartGame(levelId: LevelId = selectedLevelId): void {
   bustedPending = false;
   clearEyeTimer();
   wordEngine.close();
-  wordEngine.setLevel(levelId);
+  wordEngine.setUnitAndLevel(unitId, levelId);
   hideAllModals();
-  world.startNewGame(levelId);
+  world.startNewGame(unitId, levelId);
   syncHudToPhones([30]);
 }
 
@@ -436,7 +493,9 @@ try {
     onOpenShop: () => {
       renderShop();
       screenShop.classList.remove('hidden');
-      speech.speakAmbient('Are we going there by plane?', 0.82, 1800);
+      if (world?.state.unitId === 'g5a_u5') {
+        speech.speakAmbient('Are we going there by plane?', 0.82, 1800);
+      }
     },
     onInspectClue: (clue) => {
       openWallClue(clue);
@@ -449,6 +508,13 @@ try {
       wordEngine.close();
       screenWordBoost.classList.add('hidden');
       screenShop.classList.add('hidden');
+      const isConsole = world?.state.mode === 'console';
+      bustedTitle.textContent = isConsole
+        ? 'STOP! THE SECURITY DRONE SAW YOUR TOOL!'
+        : 'STOP! THE GUARD ROBOT SAW YOU!';
+      bustedDesc.innerHTML = isConsole
+        ? '🛸 Security Drone: “Pass 1 English word check to slip past and keep exploring! Remember: press <code>H</code> to hide your explorer tool when the drone scans!”'
+        : '🤖 Guard: “Who is going there? Pass 1 English word check to slip past and keep going! Remember: press <code>R</code> to close the rug & <code>H</code> to hide your tool!”';
       screenBusted.classList.remove('hidden');
       syncHudToPhones([120, 60, 120]);
     },
@@ -472,22 +538,44 @@ try {
 }
 
 function refreshMasteryUI(): void {
-  const stats = wordEngine.getOverallStats();
+  const unit = getUnitDef(selectedUnitId);
+  const stats = wordEngine.getUnitStats(selectedUnitId);
   const pct = stats.maxStages > 0 ? Math.round((stats.totalStages / stats.maxStages) * 100) : 0;
+
+  titleUnitBadge.textContent = unit.badgeText;
+  titleMainHeading.innerHTML = unit.heroTitleHtml;
+  titleMainSub.textContent = unit.heroSub;
+  btnWordBook.textContent = `📖 ${unit.unitLabel.toUpperCase()} WORD BOOK (${unit.words.length})`;
+
+  const reviewOn = wordEngine.isCrossUnitReviewEnabled();
+  btnCrossReview.classList.toggle('active', reviewOn);
+  btnCrossReview.textContent = reviewOn ? '🔁 跨单元复习: 开' : '🔁 跨单元复习: 关';
+
+  unitSwitcher.innerHTML = '';
+  for (const u of ALL_UNITS) {
+    const uStats = wordEngine.getUnitStats(u.id);
+    const uPct = uStats.maxStages > 0 ? Math.round((uStats.totalStages / uStats.maxStages) * 100) : 0;
+    const btn = document.createElement('button');
+    btn.className = u.id === selectedUnitId ? 'unit-tab-btn active' : 'unit-tab-btn';
+    btn.innerHTML = `${u.emoji} ${u.shortTitleZh} <span class="unit-tab-pct">${uPct}%</span>`;
+    btn.addEventListener('click', () => selectUnit(u.id));
+    unitSwitcher.appendChild(btn);
+  }
+
   document.getElementById('title-mastery-text')!.textContent =
-    `⭐ UNIT 5 DICTATION MASTERY: ${stats.totalStages} / ${stats.maxStages} STAGES`;
+    `⭐ ${unit.unitLabel.toUpperCase()} DICTATION MASTERY: ${stats.totalStages} / ${stats.maxStages} STAGES`;
   document.getElementById('title-mastery-pct')!.textContent = `${pct}%`;
   document.getElementById('title-mastery-fill')!.style.width = `${pct}%`;
 
-  const lvDef = getLevelDef(selectedLevelId);
+  const lvDef = getUnitLevelDef(selectedUnitId, selectedLevelId);
   if (!btnStart.disabled) {
-    btnStart.textContent = `▶ START LEVEL ${lvDef.id} · ${lvDef.lesson.toUpperCase()}`;
+    btnStart.textContent = `▶ START ${unit.unitLabel.toUpperCase()} · LV.${lvDef.id} ${lvDef.lesson.toUpperCase()}`;
   }
 
   levelSelector.innerHTML = '';
-  for (const lv of UNIT5_LEVELS) {
-    const ls = wordEngine.getLevelStats(lv.id);
-    const theme = SCENE_THEMES[lv.id];
+  for (const lv of unit.levels) {
+    const ls = wordEngine.getLevelStats(lv.id, selectedUnitId);
+    const theme = getSceneTheme(selectedUnitId, lv.id);
     const card = document.createElement('button');
     card.className = lv.id === selectedLevelId ? 'level-card selected' : 'level-card';
     card.innerHTML = `
@@ -512,23 +600,40 @@ function renderHud(st: EscapeState): void {
   hudEnergyFill.style.width = `${epct}%`;
   hudEnergyText.textContent = `${Math.floor(st.energy)} / ${st.maxEnergy}`;
 
-  const lv = getLevelDef(st.levelId);
-  const theme = SCENE_THEMES[st.levelId];
+  const unit = getUnitDef(st.unitId);
+  const lv = getUnitLevelDef(st.unitId, st.levelId);
+  const theme = getSceneTheme(st.unitId, st.levelId);
+  const tools = unit.tools;
+  const isConsole = st.mode === 'console';
   const levelClues = lv.clues;
-  hudClock.textContent = `LV.${lv.id} · ${theme.sceneNameZh.split(' + ')[0]}`;
+
+  btnQuickRug.classList.toggle('hidden', isConsole);
+  critLabel.textContent = isConsole
+    ? '⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER REPAIR!'
+    : '⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!';
+
+  hudClock.textContent = `${unit.unitLabel} LV.${lv.id} · ${theme.sceneNameZh.split(' + ')[0]}`;
   const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
-  hudTunnel.textContent = `🕳️ ${Math.floor(st.tunnelPercent)}% · ${TUNNEL_LAYER_NAMES[chapIdx]}`;
+  hudTunnel.textContent = isConsole
+    ? `⚙️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`
+    : `🕳️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`;
   hudClues.innerHTML = `🖼️ Clues <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
-  hudPass.innerHTML = st.hasFlightPass ? `✈️ Pass <strong>✓</strong>` : `✈️ Pass <strong>🔒</strong>`;
+  hudPass.innerHTML = st.hasFlightPass
+    ? `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>✓</strong>`
+    : `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>🔒</strong>`;
   hudPassPill.classList.toggle('unlocked', st.hasFlightPass);
 
-  const tool = TOOLS[st.toolLevel];
+  const tool = tools[st.toolLevel] || tools[0];
   hudTool.textContent = st.toolStowed ? `🫥 ${tool.name} (Hidden)` : `${tool.emoji} ${tool.name} (Lv.${st.toolLevel})`;
 
   hudGuard.className = `guard-pill ${st.guardStatus}`;
-  if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 GUARD SAFE (${st.guardDistance}m)`;
-  else if (st.guardStatus === 'coming') hudGuard.textContent = `🟡 GUARD COMING! PRESS [R] & [H]!`;
-  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 GUARD LOOKING! STAY HIDDEN!`;
+  const patrolName = isConsole ? 'DRONE' : 'GUARD';
+  if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 ${patrolName} SAFE (${st.guardDistance}m)`;
+  else if (st.guardStatus === 'coming')
+    hudGuard.textContent = isConsole
+      ? `🟡 DRONE COMING! PRESS [H] TO HIDE TOOL!`
+      : `🟡 GUARD COMING! PRESS [R] & [H]!`;
+  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 ${patrolName} SCANNING! STAY HIDDEN!`;
   else hudGuard.textContent = `🚨 CAUGHT!`;
 
   crosshairDot.classList.toggle('active', Boolean(st.interactTarget));
@@ -562,7 +667,7 @@ function renderHud(st: EscapeState): void {
     dialogueBanner.style.borderColor = st.dialogueAccent;
   }
 
-  // Always-visible 4-Part Gradual Escape Roadmap (only 2 new words per part!)
+  // Always-visible 4-Part Gradual Escape Roadmap
   const ch1Done = st.tunnelPercent >= 25;
   const ch2Done = st.tunnelPercent >= 50;
   const ch3Done = st.tunnelPercent >= 75;
@@ -588,21 +693,27 @@ function renderHud(st: EscapeState): void {
         ? `🚪 Walk through Back Door into ${theme.room2Name} → Learn ${curClue.lesson} (${curClue.wordsLabel})!`
         : `🖼️ ${curClue.lesson}: Follow BLUE beacon → Learn (${curClue.wordsLabel})!`;
   } else if (st.toolLevel === 0) {
-    goalNow.textContent = '🛏️ Look LEFT at the Bed → Click / [F] to get your Small Spoon!';
+    goalNow.textContent = `${tools[1].emoji} Look LEFT → Click / [F] to grab your ${tools[1].name}!`;
   } else if (needUpgrade) {
-    const nextTool = TOOLS[curLayer + 1];
+    const nextTool = tools[curLayer + 1];
     goalNow.textContent = `🛠️ Click TOOL DESK (Right) → Review words for FREE ${nextTool.name}!`;
   } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
-    goalNow.textContent = `🔐 Walk into ${theme.room2Name} (Back Door) → Open Wall Safe for ✈️ Plane Pass!`;
+    goalNow.textContent = `🔐 Walk into ${theme.room2Name} (Back Door) → Open Wall Safe for ${unit.passName}!`;
   } else if (readyExit) {
-    goalNow.textContent = st.rugOpen
-      ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
-      : '🧶 Press [R] to open the Panda Rug, then click the green tunnel to ESCAPE!';
-  } else if (!st.rugOpen) {
+    if (isConsole) {
+      goalNow.textContent = `🚀 Click ${theme.consoleName || 'Landmark Console'} → Build final sentence & LAUNCH!`;
+    } else {
+      goalNow.textContent = st.rugOpen
+        ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
+        : '🧶 Press [R] to open the Panda Rug, then click the green tunnel to ESCAPE!';
+    }
+  } else if (!isConsole && !st.rugOpen) {
     goalNow.textContent = '🧶 Click the Panda Rug (or press [R]) to open the secret hole!';
   } else {
     const nextTarget = (curLayer + 1) * 25;
-    goalNow.textContent = `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
+    goalNow.textContent = isConsole
+      ? `⚙️ Click ${theme.consoleName || 'Console'} (or press [F]) to REPAIR! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`
+      : `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
   }
 }
 
@@ -674,6 +785,12 @@ function renderWordModal(p: WordChallengePayload | null): void {
   if (isSpell || isSentence) {
     wmSlots.innerHTML = '';
     const breaks = new Set(p.syllableBreaks || []);
+    if (isSpell && p.spellPrefix) {
+      const pre = document.createElement('div');
+      pre.className = 'wm-slot affix';
+      pre.textContent = p.spellPrefix.trim();
+      wmSlots.appendChild(pre);
+    }
     if (isSpell && p.prefilledSlots) {
       // Stage 3 Half-Spell: show prefilled cyan letters + 2 glowing gold missing slots!
       let typedCursor = 0;
@@ -717,6 +834,12 @@ function renderWordModal(p: WordChallengePayload | null): void {
         wmSlots.appendChild(div);
       }
     }
+    if (isSpell && p.spellSuffix) {
+      const suf = document.createElement('div');
+      suf.className = 'wm-slot affix';
+      suf.textContent = p.spellSuffix.trim();
+      wmSlots.appendChild(suf);
+    }
   }
 
   wmMicRow.classList.toggle('hidden', !p.canSpeakMic);
@@ -755,34 +878,41 @@ function renderWordModal(p: WordChallengePayload | null): void {
 function renderShop(): void {
   if (!world) return;
   const st = world.state;
+  const unit = getUnitDef(st.unitId);
+  const tools = unit.tools;
   if (st.toolLevel === 0) {
-    shopToolIcon.textContent = '🛏️';
-    shopToolTitle.textContent = 'Find Small Spoon First!';
-    shopToolDesc.textContent = 'Look under your Bed on the left to grab the Small Spoon first.';
-    btnFreeTool.textContent = '🔒 CHECK UNDER THE BED FIRST';
+    shopToolIcon.textContent = tools[1].emoji;
+    shopToolTitle.textContent = `Grab ${tools[1].name} First!`;
+    shopToolDesc.textContent = `Look LEFT at the Bed/Bench to grab your ${tools[1].name} first.`;
+    btnFreeTool.textContent = `🔒 GRAB ${tools[1].name.toUpperCase()} FIRST`;
     btnFreeTool.disabled = true;
     return;
   }
-  const nextTool = TOOLS[st.toolLevel + 1];
+  const nextTool = tools[st.toolLevel + 1];
   if (!nextTool) {
-    shopToolIcon.textContent = '⚡';
-    shopToolTitle.textContent = 'MAX TOOL: Super Laser Drill!';
-    shopToolDesc.textContent = 'You already unlocked the strongest drill! Go dig to 100%!';
+    const maxTool = tools[tools.length - 1];
+    shopToolIcon.textContent = maxTool.emoji;
+    shopToolTitle.textContent = `MAX TOOL: ${maxTool.name}!`;
+    shopToolDesc.textContent =
+      st.mode === 'console'
+        ? 'You already unlocked the strongest tool! Finish repairing the Landmark Console to 100%!'
+        : 'You already unlocked the strongest drill! Go dig to 100%!';
     btnFreeTool.textContent = '✓ ALL TOOLS UNLOCKED';
     btnFreeTool.disabled = true;
     return;
   }
 
-  const requiredClue = getLevelClues(st.levelId)[nextTool.level - 1];
+  const requiredClue = getLevelClues(st.unitId, st.levelId)[nextTool.level - 1];
   const unlockedChapter = world.getUnlockedChapter();
   if (unlockedChapter < nextTool.level) {
+    const verb = st.mode === 'console' ? 'Repair the console' : 'Dig the tunnel';
     shopToolIcon.textContent = nextTool.emoji;
     shopToolTitle.textContent = `Locked: ${nextTool.name}`;
-    shopToolDesc.textContent = `Dig the tunnel to ${(nextTool.level - 1) * 25}% to unlock Part ${nextTool.level}!`;
-    btnFreeTool.textContent = `🔒 DIG TO ${(nextTool.level - 1) * 25}% FIRST`;
+    shopToolDesc.textContent = `${verb} to ${(nextTool.level - 1) * 25}% to unlock Part ${nextTool.level}!`;
+    btnFreeTool.textContent = `🔒 REACH ${(nextTool.level - 1) * 25}% FIRST`;
     btnFreeTool.disabled = true;
   } else if (requiredClue && !st.verifiedClues.includes(requiredClue.id)) {
-    const roomHint = nextTool.level >= 3 ? ` inside ${SCENE_THEMES[st.levelId].room2Name} (Back Door)` : '';
+    const roomHint = nextTool.level >= 3 ? ` inside ${getSceneTheme(st.unitId, st.levelId).room2Name} (Back Door)` : '';
     shopToolIcon.textContent = '🖼️';
     shopToolTitle.textContent = `Learn ${requiredClue.lesson} First!`;
     shopToolDesc.textContent = `Click the ${requiredClue.lesson} Wall Photo${roomHint} (${requiredClue.wordsLabel}) first, then get ${nextTool.name} FREE!`;
@@ -798,10 +928,26 @@ function renderShop(): void {
 }
 
 function renderWordBook(): void {
+  const unit = getUnitDef(wordBookUnitId);
+  wbTitle.textContent = `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (${unit.words.length} Words)`;
+
+  wbUnitTabs.innerHTML = '';
+  for (const u of ALL_UNITS) {
+    const ub = document.createElement('button');
+    ub.className = wordBookUnitId === u.id ? 'wb-tab active' : 'wb-tab';
+    ub.textContent = `${u.emoji} ${u.shortTitleZh}`;
+    ub.addEventListener('click', () => {
+      wordBookUnitId = u.id;
+      wordBookFilter = 'all';
+      renderWordBook();
+    });
+    wbUnitTabs.appendChild(ub);
+  }
+
   wbTabs.innerHTML = '';
   const tabDefs: Array<{ id: LevelId | 'all'; label: string }> = [
-    ...UNIT5_LEVELS.map((lv) => ({ id: lv.id, label: `${lv.emoji} ${lv.lesson} (${lv.words.length})` })),
-    { id: 'all', label: `ALL (${UNIT5_WORDS.length})` }
+    ...unit.levels.map((lv) => ({ id: lv.id, label: `${lv.emoji} ${lv.lesson} (${lv.words.length})` })),
+    { id: 'all', label: `ALL ${unit.unitLabel} (${unit.words.length})` }
   ];
   for (const t of tabDefs) {
     const b = document.createElement('button');
@@ -816,7 +962,7 @@ function renderWordBook(): void {
 
   const grid = document.getElementById('wordbook-grid')!;
   grid.innerHTML = '';
-  const words = wordBookFilter === 'all' ? UNIT5_WORDS : getLevelDef(wordBookFilter).words;
+  const words = wordBookFilter === 'all' ? unit.words : getUnitLevelDef(wordBookUnitId, wordBookFilter).words;
   for (const w of words) {
     const p = wordEngine.getProgress(w.id);
     const stageBadge = p.masteredCount > 0 ? '🏆 MASTERED' : `Lv.${p.stage}/4`;
@@ -836,17 +982,26 @@ function renderWordBook(): void {
 }
 
 function renderVictory(): void {
+  const curUnitId = world?.state.unitId || selectedUnitId;
   const curLvId = world?.state.levelId || selectedLevelId;
-  const lv = getLevelDef(curLvId);
-  victoryLevelBadge.textContent = `✈️ LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
+  const unit = getUnitDef(curUnitId);
+  const lv = getUnitLevelDef(curUnitId, curLvId);
+
+  victoryImg.src = lv.flight.victoryImageUrl;
+  victoryTitle.textContent = lv.flight.victoryTitle;
+  victoryLevelBadge.textContent = `✈️ ${unit.unitLabel.toUpperCase()} · LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
   victorySubtitle.textContent = `“${lv.finalSentence.fullSentence}” (${lv.finalSentence.zh})`;
 
   const nextLvId = curLvId < 4 ? ((curLvId + 1) as LevelId) : null;
+  const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnitId);
+  const nextUnit = !nextLvId && unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length ? ALL_UNITS[unitIdx + 1] : null;
   if (nextLvId) {
-    const nextLv = getLevelDef(nextLvId);
+    const nextLv = getUnitLevelDef(curUnitId, nextLvId);
     btnVictoryAgain.textContent = `▶ NEXT LEVEL ${nextLv.id} · ${nextLv.lesson.toUpperCase()} →`;
+  } else if (nextUnit) {
+    btnVictoryAgain.textContent = `▶ NEXT UNIT: ${nextUnit.unitLabel.toUpperCase()} · ${nextUnit.titleEn.toUpperCase()} →`;
   } else {
-    btnVictoryAgain.textContent = '🔄 REPLAY LEVEL 4 · LESSON 18';
+    btnVictoryAgain.textContent = `🔄 REPLAY ${lv.lesson.toUpperCase()}`;
   }
 
   const grid = document.getElementById('victory-report-grid')!;
@@ -890,6 +1045,7 @@ function renderVictory(): void {
 function syncHudToPhones(vibrate?: number | number[]): void {
   if (!world) return;
   const st = world.state;
+  const unit = getUnitDef(st.unitId);
   const msg: GameHudSync = {
     type: 'hud_sync',
     screen: st.screen,
@@ -898,10 +1054,10 @@ function syncHudToPhones(vibrate?: number | number[]): void {
     energy: Math.floor(st.energy),
     maxEnergy: st.maxEnergy,
     cluesSolved: st.verifiedClues.length,
-    cluesTotal: getLevelClues(st.levelId).length,
+    cluesTotal: getLevelClues(st.unitId, st.levelId).length,
     tunnelPercent: Math.floor(st.tunnelPercent),
     toolLevel: st.toolLevel,
-    toolName: TOOLS[st.toolLevel].name,
+    toolName: (unit.tools[st.toolLevel] || unit.tools[0]).name,
     rugOpen: st.rugOpen,
     guardStatus: st.guardStatus,
     guardDistance: st.guardDistance,
@@ -963,16 +1119,31 @@ window.addEventListener('keydown', (e) => {
 });
 
 // UI Button Bindings
-btnStart.addEventListener('click', () => resetAndStartGame(selectedLevelId));
+btnStart.addEventListener('click', () => resetAndStartGame(selectedUnitId, selectedLevelId));
+btnCrossReview.addEventListener('click', () => {
+  wordEngine.setCrossUnitReview(!wordEngine.isCrossUnitReviewEnabled());
+  refreshMasteryUI();
+});
 document.getElementById('btn-flight-skip')!.addEventListener('click', () => finishFlightToVictory());
 btnVictoryAgain.addEventListener('click', () => {
-  const cur = world?.state.levelId || selectedLevelId;
-  const next: LevelId = cur < 4 ? ((cur + 1) as LevelId) : cur;
-  resetAndStartGame(next);
+  const curUnit = world?.state.unitId || selectedUnitId;
+  const curLv = world?.state.levelId || selectedLevelId;
+  if (curLv < 4) {
+    resetAndStartGame(curUnit, (curLv + 1) as LevelId);
+    return;
+  }
+  const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnit);
+  if (unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length) {
+    resetAndStartGame(ALL_UNITS[unitIdx + 1].id, 1);
+  } else {
+    resetAndStartGame(curUnit, curLv);
+  }
 });
 document.getElementById('btn-victory-home')!.addEventListener('click', () => returnToTitle());
 
-document.getElementById('btn-word-book')!.addEventListener('click', () => {
+btnWordBook.addEventListener('click', () => {
+  wordBookUnitId = selectedUnitId;
+  wordBookFilter = selectedLevelId;
   renderWordBook();
   screenWordBook.classList.remove('hidden');
 });
@@ -1008,15 +1179,16 @@ document.getElementById('btn-clue-hear')!.addEventListener('click', () => {
 });
 btnFreeTool.addEventListener('click', () => {
   if (!world) return;
-  const next = TOOLS[world.state.toolLevel + 1];
+  const tools = getUnitDef(world.state.unitId).tools;
+  const next = tools[world.state.toolLevel + 1];
   if (!next) return;
-  const requiredClue = getLevelClues(world.state.levelId)[next.level - 1];
+  const requiredClue = getLevelClues(world.state.unitId, world.state.levelId)[next.level - 1];
   if (
     world.state.toolLevel >= 1 &&
     world.getUnlockedChapter() >= next.level &&
     (!requiredClue || world.state.verifiedClues.includes(requiredClue.id))
   ) {
-    openWordBoost('tool_boost', `⛏️ FREE ${next.name.toUpperCase()}!`, world.getUnlockedChapter());
+    openWordBoost('tool_boost', `${next.emoji} FREE ${next.name.toUpperCase()}!`, world.getUnlockedChapter());
   }
 });
 document.getElementById('btn-shop-energy')!.addEventListener('click', () => {
@@ -1150,5 +1322,6 @@ function connectHostWs(): void {
   socket.addEventListener('close', () => setTimeout(connectHostWs, 1500));
 }
 
+wordEngine.setUnitAndLevel(selectedUnitId, selectedLevelId);
 refreshMasteryUI();
 connectHostWs();

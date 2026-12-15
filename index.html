@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ESCAPE TO CHENGDU · 3D Escape & Unit 5 English Adventure</title>
+    <title>PRIMARY ENGLISH 3D ADVENTURE · 北京版小学英语 3D 密室探险</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -65,7 +65,7 @@
             🛏️ [F / Click] Grab Small Spoon under the Bed!
           </div>
           <div class="crit-bar-wrap hidden" id="crit-bar-wrap">
-            <div class="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!</div>
+            <div class="crit-label" id="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!</div>
             <div class="crit-track">
               <div class="crit-sweet-zone"></div>
               <div class="crit-needle" id="crit-needle" style="left: 50%"></div>
@@ -125,12 +125,21 @@
         <div class="title-layout single-screen">
           <div class="title-hero">
             <div class="tag-row">
-              <span class="badge cyan">3D FIRST-PERSON ESCAPE</span>
-              <span class="badge gold">GRADE 5 · UNIT 5 CHENGDU</span>
+              <span class="badge cyan">北京版小学英语 · 3D 密室探险</span>
+              <span class="badge gold" id="title-unit-badge">GRADE 5 · UNIT 5 CHENGDU</span>
               <span class="badge green">NO ADS · LEARN ENGLISH TO POWER UP!</span>
             </div>
-            <h1 class="comic-title">ESCAPE TO<br />CHENGDU!</h1>
-            <p class="comic-sub">
+
+            <!-- Primary School Multi-Unit Switcher (Unit 5 / Unit 6 / Future Units) -->
+            <div class="unit-switcher-row">
+              <div class="unit-switcher" id="unit-switcher"></div>
+              <button class="review-toggle-pill active" id="btn-cross-review" title="玩新单元时自动穿插复习前面单元的薄弱词">
+                🔁 跨单元复习: 开
+              </button>
+            </div>
+
+            <h1 class="comic-title" id="title-main-heading">ESCAPE TO<br />CHENGDU!</h1>
+            <p class="comic-sub" id="title-main-sub">
               Read the 4 wall photo clues, lift the panda rug, dig a secret tunnel, hide from the Guard Robot, and fly by plane to Chengdu!
             </p>
 
@@ -219,7 +228,7 @@
           <div class="shop-head">
             <div>
               <h2>🛠️ FREE TOOL DESK</h2>
-              <p>Learn English to unlock stronger digging tools — 100% FREE!</p>
+              <p id="shop-sub-desc">Learn English to unlock stronger explorer tools — 100% FREE!</p>
             </div>
             <button class="btn-comic-secondary small" id="btn-shop-close">← BACK</button>
           </div>
@@ -264,8 +273,8 @@
       <div class="overlay hidden" id="screen-busted">
         <div class="busted-modal">
           <div class="busted-icon">🚨</div>
-          <h2>STOP! THE GUARD ROBOT SAW YOU!</h2>
-          <p>🤖 Guard: “Who is going there? Pass 1 English word check (2 steps) to slip past and keep going! Remember: press <code>R</code> to close the rug & <code>H</code> to hide your tool!”</p>
+          <h2 id="busted-title">STOP! THE GUARD ROBOT SAW YOU!</h2>
+          <p id="busted-desc">🤖 Guard: “Pass 1 English word check to slip past and keep going! Remember to hide your tool with <code>H</code>!”</p>
           <div class="busted-btns">
             <button class="btn-comic-primary" id="btn-busted-word">⚡ PASS 1 WORD CHECK (2 STEPS) → CONTINUE FREE!</button>
           </div>
@@ -277,11 +286,12 @@
         <div class="wordbook-modal">
           <div class="shop-head">
             <div>
-              <h2>📖 UNIT 5 DICTATION WORD BOOK (Tap to Hear)</h2>
+              <h2 id="wb-title">📖 DICTATION WORD BOOK (Tap to Hear)</h2>
               <p>Lv.1 初见听辨 · Lv.2 语境选词 · Lv.3 补缺字母 · Lv.4 独立默写</p>
             </div>
             <button class="btn-comic-secondary small" id="btn-wb-close">← BACK</button>
           </div>
+          <div class="wb-tabs wb-unit-tabs" id="wb-unit-tabs"></div>
           <div class="wb-tabs" id="wb-tabs"></div>
           <div class="wordbook-grid" id="wordbook-grid"></div>
         </div>
@@ -291,13 +301,13 @@
       <div class="overlay flight-overlay hidden" id="screen-flight">
         <div class="flight-cabin">
           <div class="flight-top-sign">
-            <span class="badge gold">🔔 SEATBELT ON · FLIGHT U5-CHENGDU</span>
+            <span class="badge gold" id="flight-code-badge">🔔 SEATBELT ON · FLIGHT U5-CHENGDU</span>
             <span class="badge cyan" id="flight-status-badge">🛫 TAKING OFF!</span>
           </div>
 
           <div class="cabin-window-frame">
             <div class="cabin-window-glass">
-              <img src="/art/scene-plane.jpg" alt="Flying to Chengdu by plane" class="cabin-sky-img" />
+              <img src="/art/scene-plane.jpg" alt="Flying Adventure" class="cabin-sky-img" id="flight-window-img" />
               <div class="cabin-cloud cloud-1">☁️</div>
               <div class="cabin-cloud cloud-2">☁️</div>
               <div class="cabin-cloud cloud-3">☁️</div>
@@ -308,9 +318,9 @@
 
           <div class="flight-route-card">
             <div class="flight-route-labels">
-              <span>🕳️ Secret Tunnel</span>
-              <strong id="flight-route-pct">Flying to Chengdu... 0%</strong>
-              <span>🐼 Chengdu!</span>
+              <span id="flight-from-label">🕳️ Secret Tunnel</span>
+              <strong id="flight-route-pct">Flying... 0%</strong>
+              <span id="flight-to-label">🐼 Chengdu!</span>
             </div>
             <div class="flight-route-track">
               <div class="flight-route-fill" id="flight-route-fill" style="width: 4%"></div>
@@ -333,7 +343,7 @@
       <div class="overlay hidden" id="screen-victory">
         <div class="victory-modal">
           <div class="victory-banner">
-            <img src="/art/scene-panda.jpg" alt="Chengdu Pandas" class="victory-img" />
+            <img src="/art/scene-panda.jpg" alt="Victory Scene" class="victory-img" id="victory-img" />
             <div class="victory-overlay-text">
               <span class="badge gold" id="victory-level-badge">✈️ LEVEL 1 COMPLETE!</span>
               <h2 id="victory-title">WELCOME TO CHENGDU! 🐼</h2>

@@ -6,13 +6,16 @@
 
 import type { BoostRewardType, WordChallengePayload, WordStage } from '../../shared/protocol.js';
 import {
-  getLevelDef,
-  UNIT5_LEVELS,
-  UNIT5_WORDS,
+  ALL_UNITS,
+  ALL_WORDS,
+  findWordById,
+  getUnitDef,
+  getUnitLevelDef,
   type LevelId,
+  type UnitId,
   type UnitSentence,
   type UnitWord
-} from '../data/unit5.js';
+} from '../data/curriculum.js';
 
 export interface WordProgress {
   wordId: string;
@@ -23,7 +26,8 @@ export interface WordProgress {
 }
 
 const STORAGE_KEY = 'escape_to_chengdu_learning_v1';
-const VALID_WORD_IDS = new Set(UNIT5_WORDS.map((w) => w.id));
+const CROSS_REVIEW_KEY = 'escape_chengdu_cross_review_v1';
+const VALID_WORD_IDS = new Set(ALL_WORDS.map((w) => w.id));
 
 function shuffle<T>(arr: T[]): T[] {
   const c = [...arr];
@@ -84,7 +88,7 @@ function normalizeClipKey(s: string): string {
 }
 
 const CLIP_MAP: Record<string, string> = {
-  // Base legacy & guard & flight cutscene clips
+  // Base Unit 5 legacy, guard & flight cutscene clips
   'we will see the pandas in chengdu': '/audio/s1.mp3',
   'are we going there by plane': '/audio/s2.mp3',
   'we will have a one-day trip around chengdu': '/audio/s3.mp3',
@@ -93,20 +97,28 @@ const CLIP_MAP: Record<string, string> = {
   'is there a secret travel plan': '/audio/g2.mp3',
   'no plane and no panda trip today': '/audio/g3.mp3',
   'all quiet. no plane, no panda here': '/audio/g4.mp3',
-  'no travel plan in this room': '/audio/g5.mp3'
+  'no travel plan in this room': '/audio/g5.mp3',
+  // Unit 6 Security Drone voice lines
+  'who is fixing the world map': '/audio/u6_g1.mp3',
+  'is there a secret world report': '/audio/u6_g2.mp3',
+  'no climbing the clock tower after closing time': '/audio/u6_g3.mp3',
+  'all quiet in this landmark hall': '/audio/u6_g4.mp3',
+  'moving to the next city': '/audio/u6_g5.mp3'
 };
 
-// Automatically register all 26 Unit 5 dictation words & 16 level sentences into CLIP_MAP!
-for (const w of UNIT5_WORDS) {
+// Automatically register ALL primary school units' words & sentences into CLIP_MAP!
+for (const w of ALL_WORDS) {
   CLIP_MAP[normalizeClipKey(w.en)] = w.audioUrl;
   CLIP_MAP[normalizeClipKey(w.exampleSentence)] = w.sentenceAudioUrl;
 }
-for (const lv of UNIT5_LEVELS) {
-  for (const c of lv.clues) {
-    CLIP_MAP[normalizeClipKey(c.sentence)] = c.sentenceAudioUrl;
+for (const unit of ALL_UNITS) {
+  for (const lv of unit.levels) {
+    for (const c of lv.clues) {
+      CLIP_MAP[normalizeClipKey(c.sentence)] = c.sentenceAudioUrl;
+    }
+    CLIP_MAP[normalizeClipKey(lv.safeSentence.fullSentence)] = lv.safeSentence.audioUrl;
+    CLIP_MAP[normalizeClipKey(lv.finalSentence.fullSentence)] = lv.finalSentence.audioUrl;
   }
-  CLIP_MAP[normalizeClipKey(lv.safeSentence.fullSentence)] = lv.safeSentence.audioUrl;
-  CLIP_MAP[normalizeClipKey(lv.finalSentence.fullSentence)] = lv.finalSentence.audioUrl;
 }
 
 export function resolveAudioUrls(text: string): string[] {
@@ -351,7 +363,9 @@ export class ProgressiveWordEngine {
   private rewardTimeout: number | null = null;
   private stopMic: (() => void) | null = null;
   private seq = 1;
+  private currentUnitId: UnitId = 'g5a_u5';
   private currentLevelId: LevelId = 1;
+  private crossUnitReview = true;
 
   private onUpdate: (payload: WordChallengePayload | null) => void;
   private onReward: (rewardType: BoostRewardType, wordEn: string, clueId?: string) => void;
@@ -363,6 +377,14 @@ export class ProgressiveWordEngine {
     this.onUpdate = onUpdate;
     this.onReward = onReward;
     this.load();
+    if (typeof window !== 'undefined') {
+      try {
+        const savedReview = localStorage.getItem(CROSS_REVIEW_KEY);
+        if (savedReview === '0') this.crossUnitReview = false;
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private load(): void {
@@ -418,16 +440,17 @@ export class ProgressiveWordEngine {
     return this.progress[wordId];
   }
 
-  public getOverallStats(): {
+  public getUnitStats(unitId: UnitId = this.currentUnitId): {
     totalStages: number;
     maxStages: number;
     masteredWords: UnitWord[];
     weakWords: { word: UnitWord; mistakes: number; stage: WordStage }[];
   } {
+    const unit = getUnitDef(unitId);
     let totalStages = 0;
     const masteredWords: UnitWord[] = [];
     const weakWords: { word: UnitWord; mistakes: number; stage: WordStage }[] = [];
-    for (const w of UNIT5_WORDS) {
+    for (const w of unit.words) {
       const p = this.getProgress(w.id);
       const earned = p.masteredCount > 0 ? 4 : p.stage - 1;
       totalStages += earned;
@@ -437,19 +460,50 @@ export class ProgressiveWordEngine {
         weakWords.push({ word: w, mistakes: p.mistakes, stage: p.stage });
       }
     }
-    return { totalStages, maxStages: UNIT5_WORDS.length * 4, masteredWords, weakWords };
+    return { totalStages, maxStages: unit.words.length * 4, masteredWords, weakWords };
+  }
+
+  public getOverallStats() {
+    return this.getUnitStats(this.currentUnitId);
+  }
+
+  public setUnitAndLevel(unitId: UnitId, levelId: LevelId): void {
+    this.currentUnitId = unitId;
+    this.currentLevelId = levelId;
   }
 
   public setLevel(levelId: LevelId): void {
     this.currentLevelId = levelId;
   }
 
+  public getUnitId(): UnitId {
+    return this.currentUnitId;
+  }
+
   public getLevelId(): LevelId {
     return this.currentLevelId;
   }
 
-  public getLevelStats(levelId: LevelId): { earned: number; max: number; pct: number; masteredCount: number } {
-    const lv = getLevelDef(levelId);
+  public isCrossUnitReviewEnabled(): boolean {
+    return this.crossUnitReview;
+  }
+
+  public setCrossUnitReview(enabled: boolean): void {
+    this.crossUnitReview = enabled;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CROSS_REVIEW_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public getLevelStats(
+    levelId: LevelId,
+    unitId: UnitId = this.currentUnitId
+  ): { earned: number; max: number; pct: number; masteredCount: number } {
+    const lv = getUnitLevelDef(unitId, levelId);
     let earned = 0;
     let masteredCount = 0;
     for (const w of lv.words) {
@@ -462,9 +516,28 @@ export class ProgressiveWordEngine {
     return { earned, max, pct: max > 0 ? Math.round((earned / max) * 100) : 0, masteredCount };
   }
 
-  private pickNextWord(preferWeak = false, maxChapter = 4, excludeWordId?: string): UnitWord {
+  private pickNextWord(
+    preferWeak = false,
+    maxChapter = 4,
+    excludeWordId?: string,
+    allowCrossUnit = false
+  ): UnitWord {
     const now = Date.now();
-    const levelWords = getLevelDef(this.currentLevelId).words;
+
+    // Optional Cross-Unit Spaced Review: when learning later units, occasionally weave in an unmastered word from an earlier unit!
+    if (allowCrossUnit && this.crossUnitReview && this.currentUnitId !== 'g5a_u5' && Math.random() < 0.22) {
+      const earlierUnitWords = ALL_WORDS.filter(
+        (w) => w.unitId !== this.currentUnitId && w.id !== excludeWordId && this.getProgress(w.id).masteredCount === 0
+      );
+      if (earlierUnitWords.length > 0) {
+        const weakEarlier = earlierUnitWords.filter((w) => this.getProgress(w.id).mistakes > 0);
+        const reviewPool = weakEarlier.length > 0 ? weakEarlier : earlierUnitWords;
+        reviewPool.sort((a, b) => this.getProgress(a.id).lastSeenAt - this.getProgress(b.id).lastSeenAt);
+        return reviewPool[0];
+      }
+    }
+
+    const levelWords = getUnitLevelDef(this.currentUnitId, this.currentLevelId).words;
     const eligible = levelWords.filter((w) => w.chapter <= maxChapter);
     const pool =
       excludeWordId && eligible.length > 1
@@ -496,10 +569,19 @@ export class ProgressiveWordEngine {
    * First meet stays friendly (Stage 1 Listen & Match + Stage 2 Scene Fill with Chinese scaffold);
    * later replays smoothly scale up into Half-Spell (Stage 3) and Full Spell (Stage 4).
    */
-  public startClueVerify(clueId: string, wordIds: [string, string], rewardLabel: string): void {
+  public startClueVerify(clueId: string, wordIds: string[], rewardLabel: string): void {
     this.clearTimers();
-    const wordA = UNIT5_WORDS.find((w) => w.id === wordIds[0]) || UNIT5_WORDS[0];
-    const wordB = UNIT5_WORDS.find((w) => w.id === wordIds[1]) || wordA;
+    const resolved = wordIds
+      .map((id) => findWordById(id))
+      .filter((w): w is UnitWord => Boolean(w));
+    const sorted = [...resolved].sort((a, b) => {
+      const pa = this.getProgress(a.id);
+      const pb = this.getProgress(b.id);
+      if (pa.stage !== pb.stage) return pa.stage - pb.stage;
+      return pb.mistakes - pa.mistakes;
+    });
+    const wordA = sorted[0] || ALL_WORDS[0];
+    const wordB = sorted[1] || wordA;
     const progA = this.getProgress(wordA.id);
     const progB = this.getProgress(wordB.id);
 
@@ -539,7 +621,7 @@ export class ProgressiveWordEngine {
     this.clearTimers();
 
     if (rewardType === 'final_escape' || rewardType === 'safe') {
-      const level = getLevelDef(this.currentLevelId);
+      const level = getUnitLevelDef(this.currentUnitId, this.currentLevelId);
       const sentence = rewardType === 'final_escape' ? level.finalSentence : level.safeSentence;
       this.active = {
         id: `ch_${this.seq++}`,
@@ -568,14 +650,14 @@ export class ProgressiveWordEngine {
     }
 
     const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost';
-    const wordA = this.pickNextWord(preferWeak, maxChapter);
+    const wordA = this.pickNextWord(preferWeak, maxChapter, undefined, rewardType === 'energy');
     const progA = this.getProgress(wordA.id);
     const stageA: WordStage = progA.stage;
 
     // Major Tool Upgrades do a gentle 2-word spiral review (old word stepping up + another unlocked word);
     // Quick Energy Refill / Guard Slip-Past stays a crisp 1-word progressive step!
     const isSpiralTwoStep = rewardType === 'tool_boost' && maxChapter >= 1;
-    const wordB = isSpiralTwoStep ? this.pickNextWord(false, maxChapter, wordA.id) : undefined;
+    const wordB = isSpiralTwoStep ? this.pickNextWord(false, maxChapter, wordA.id, true) : undefined;
     const stageB: WordStage | undefined = wordB ? this.getProgress(wordB.id).stage : undefined;
 
     const previewSeconds = stageA === 1 ? 5 : 0;
@@ -1000,6 +1082,7 @@ export class ProgressiveWordEngine {
           : w.en;
     const expectedSpell = ch.stage >= 3 ? getExpectedSpellLetters(w, ch.stage) : undefined;
     const prefilledSlots = getPrefilledSlots(w, ch.stage);
+    const isFlashback = w.unitId !== this.currentUnitId;
 
     return {
       challengeId: ch.id,
@@ -1007,7 +1090,7 @@ export class ProgressiveWordEngine {
       stage: ch.stage,
       rewardType: ch.rewardType,
       rewardLabel: ch.rewardLabel,
-      lesson: w.lesson,
+      lesson: isFlashback ? `🔁 温故知新 · ${w.lesson}` : w.lesson,
       imageUrl: w.imageUrl,
       emoji: w.emoji,
       previewActive: ch.previewSeconds > 0,
@@ -1025,6 +1108,8 @@ export class ProgressiveWordEngine {
       options: ch.options,
       typedLetters: ch.stage >= 3 ? [...ch.typedLetters] : undefined,
       prefilledSlots,
+      spellPrefix: ch.stage >= 3 ? w.spellPrefix : undefined,
+      spellSuffix: ch.stage >= 3 ? w.spellSuffix : undefined,
       syllableBreaks: ch.stage >= 3 ? w.syllableBreaks : undefined,
       targetLength: expectedSpell ? expectedSpell.length : undefined,
       canSpeakMic: ch.stage === 4 && speech.supportsMic(),

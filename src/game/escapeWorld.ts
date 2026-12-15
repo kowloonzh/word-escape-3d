@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import type { BoostRewardType, GameScreen } from '../../shared/protocol.js';
-import { getLevelDef, type LevelClueDef, type LevelId } from '../data/unit5.js';
+import {
+  getUnitDef,
+  getUnitLevelClues,
+  getUnitLevelDef,
+  type GameplayMode,
+  type LevelClueDef,
+  type LevelId,
+  type ToolDef,
+  type UnitId
+} from '../data/curriculum.js';
+import { UNIT5_TOOLS } from '../data/unit5.js';
 import { speech } from '../learning/wordEngine.js';
 import { sfx } from './sfx.js';
 import {
@@ -8,74 +18,46 @@ import {
   createAirportWallTexture,
   createBambooCabinWallTexture,
   createBambooFloorTexture,
+  createBigBenFloorTexture,
+  createBigBenWallTexture,
   createChengduPosterTexture,
   createConcreteWallTexture,
   createFloorTexture,
   createMuseumFloorTexture,
   createMuseumWallTexture,
+  createObservatoryFloorTexture,
+  createObservatoryWallTexture,
   createPandaRugTexture,
+  createParisFloorTexture,
+  createParisWallTexture,
   createRoom2DoorSignTexture,
   createTradeDeskSignTexture,
   createTunnelDirtTexture,
+  createUNHallFloorTexture,
+  createUNHallWallTexture,
   createWallCluePosterTexture,
   createWoodTexture
 } from './textures.js';
 
-export interface ToolDef {
-  level: number;
-  name: string;
-  emoji: string;
-  power: number;
-  energyCost: number;
-  desc: string;
-  layerUnlock: string;
-}
+export type { ToolDef };
 
-export const TOOLS: ToolDef[] = [
-  { level: 0, name: 'Empty Hands', emoji: '🖐️', power: 0, energyCost: 0, desc: 'Find a Small Spoon under the Bed!', layerUnlock: 'None' },
-  { level: 1, name: 'Small Spoon', emoji: '🥄', power: 6, energyCost: 5, desc: 'Digs Soft Dirt (0%–25%)', layerUnlock: 'Layer 1 · Soft Dirt' },
-  { level: 2, name: 'Iron Shovel', emoji: '⛏️', power: 9, energyCost: 6, desc: 'Breaks the Clay Layer (25%–50%)!', layerUnlock: 'Layer 2 · Clay Layer' },
-  { level: 3, name: 'Golden Pickaxe', emoji: '🪓', power: 12, energyCost: 6, desc: 'Smashes Hard Rock (50%–75%)!', layerUnlock: 'Layer 3 · Hard Rock' },
-  { level: 4, name: 'Super Laser Drill', emoji: '⚡', power: 16, energyCost: 5, desc: 'Cuts the Plane Gate (75%–100%)!', layerUnlock: 'Layer 4 · Plane Gate' }
-];
+export const TOOLS: ToolDef[] = UNIT5_TOOLS;
 
 export type WallClueDef = LevelClueDef;
 
-export function getLevelClues(levelId: LevelId): LevelClueDef[] {
-  return getLevelDef(levelId).clues;
+export function getLevelClues(unitId: UnitId, levelId: LevelId): LevelClueDef[] {
+  return getUnitLevelClues(unitId, levelId);
 }
 
-const GUARD_APPROACH_LINES = [
-  {
-    text: 'Who is going THERE? No TRIP for you!',
-    speak: 'Who is going there? No trip for you!'
-  },
-  {
-    text: 'Check this room! Is there a secret TRAVEL PLAN?',
-    speak: 'Is there a secret travel plan?'
-  },
-  {
-    text: 'No PLANE and no PANDA trip today!',
-    speak: 'No plane and no panda trip today!'
-  }
-];
-
-const GUARD_LEAVE_LINES = [
-  {
-    text: 'All quiet. No PLANE, no PANDA here.',
-    speak: 'All quiet. No plane, no panda here.'
-  },
-  {
-    text: 'Hmm... no TRAVEL PLAN in this room.',
-    speak: 'No travel plan in this room.'
-  }
-];
+export type SceneKey = `${UnitId}_${LevelId}`;
 
 export interface SceneThemeDef {
+  unitId: UnitId;
   levelId: LevelId;
   sceneNameZh: string;
   sceneNameEn: string;
   room2Name: string;
+  consoleName?: string;
   bgColor: string;
   fogColor: string;
   ceilingColor: string;
@@ -87,8 +69,9 @@ export interface SceneThemeDef {
   showGlassPane: boolean;
 }
 
-export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
-  1: {
+export const SCENE_THEMES: Record<SceneKey, SceneThemeDef> = {
+  g5a_u5_1: {
+    unitId: 'g5a_u5',
     levelId: 1,
     sceneNameZh: '经典牢房 + 秘密杂物间',
     sceneNameEn: 'Classic Cell + Secret Storage',
@@ -103,7 +86,8 @@ export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
     doorColor: '#334155',
     showGlassPane: false
   },
-  2: {
+  g5a_u5_2: {
+    unitId: 'g5a_u5',
     levelId: 2,
     sceneNameZh: '午夜机场候机厅 + 登机控制室',
     sceneNameEn: 'Midnight Airport Lounge + Control Room',
@@ -118,7 +102,8 @@ export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
     doorColor: '#0284c7',
     showGlassPane: true
   },
-  3: {
+  g5a_u5_3: {
+    unitId: 'g5a_u5',
     levelId: 3,
     sceneNameZh: '古蜀博物馆展厅 + 地下宝库',
     sceneNameEn: 'Ancient Shu Museum + Artifact Vault',
@@ -133,7 +118,8 @@ export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
     doorColor: '#78350f',
     showGlassPane: false
   },
-  4: {
+  g5a_u5_4: {
+    unitId: 'g5a_u5',
     levelId: 4,
     sceneNameZh: '熊猫竹林木屋 + 山顶观景台',
     sceneNameEn: 'Bamboo Cabin + Sunrise Lookout',
@@ -147,13 +133,87 @@ export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
     corrLightColor: '#67e8f9',
     doorColor: '#166534',
     showGlassPane: false
+  },
+  g5a_u6_1: {
+    unitId: 'g5a_u6',
+    levelId: 1,
+    sceneNameZh: '环球地理天文馆 + 立体星图密室',
+    sceneNameEn: 'World Observatory + Star Chart Room',
+    room2Name: 'STAR CHART ROOM',
+    consoleName: 'World Map Console',
+    bgColor: '#09122e',
+    fogColor: '#09122e',
+    ceilingColor: '#172554',
+    barColor: '#d97706',
+    cellLightColor: '#e0f2fe',
+    room2LightColor: '#fde68a',
+    corrLightColor: '#38bdf8',
+    doorColor: '#1d4ed8',
+    showGlassPane: true
+  },
+  g5a_u6_2: {
+    unitId: 'g5a_u6',
+    levelId: 2,
+    sceneNameZh: '巴黎左岸书房 + 铁塔广播控制室',
+    sceneNameEn: 'Paris Salon + Eiffel Radio Room',
+    room2Name: 'EIFFEL RADIO ROOM',
+    consoleName: 'Paris Signal Tower',
+    bgColor: '#1c192b',
+    fogColor: '#1c192b',
+    ceilingColor: '#3b2c20',
+    barColor: '#ca8a04',
+    cellLightColor: '#fffbeb',
+    room2LightColor: '#fde68a',
+    corrLightColor: '#93c5fd',
+    doorColor: '#1e3a8a',
+    showGlassPane: false
+  },
+  g5a_u6_3: {
+    unitId: 'g5a_u6',
+    levelId: 3,
+    sceneNameZh: '大本钟塔楼底层 + 齿轮钟顶观景台',
+    sceneNameEn: 'Big Ben Tower + Clock Top Deck',
+    room2Name: 'CLOCK TOP DECK',
+    consoleName: 'Big Ben Clock Gears',
+    bgColor: '#1c1610',
+    fogColor: '#1c1610',
+    ceilingColor: '#422006',
+    barColor: '#b45309',
+    cellLightColor: '#fef3c7',
+    room2LightColor: '#fcd34d',
+    corrLightColor: '#fbbf24',
+    doorColor: '#78350f',
+    showGlassPane: false
+  },
+  g5a_u6_4: {
+    unitId: 'g5a_u6',
+    levelId: 4,
+    sceneNameZh: '世界奇观档案室 + 联合国圆桌大厅',
+    sceneNameEn: 'World Wonders Archive + UN Hall',
+    room2Name: 'UN ASSEMBLY HALL',
+    consoleName: 'UN World Console',
+    bgColor: '#082036',
+    fogColor: '#082036',
+    ceilingColor: '#0c4a6e',
+    barColor: '#38bdf8',
+    cellLightColor: '#f0f9ff',
+    room2LightColor: '#bae6fd',
+    corrLightColor: '#38bdf8',
+    doorColor: '#0284c7',
+    showGlassPane: true
   }
 };
+
+export function getSceneTheme(unitId: UnitId, levelId: LevelId): SceneThemeDef {
+  return SCENE_THEMES[`${unitId}_${levelId}`];
+}
 
 export const TUNNEL_LAYER_NAMES = ['Soft Dirt', 'Clay Layer', 'Hard Rock', 'Plane Gate'];
 
 export interface EscapeState {
   screen: GameScreen;
+  unitId: UnitId;
+  mode: GameplayMode;
   levelId: LevelId;
   day: number;
   minutes: number;
@@ -224,6 +284,9 @@ const PARTITION_BOXES: Box2D[] = [
   { minX: -3.1, maxX: -0.86, minZ: 2.84, maxZ: 3.16 },
   { minX: 0.86, maxX: 3.1, minZ: 2.84, maxZ: 3.16 }
 ];
+
+// Center 3D Landmark Repair Console footprint (active in Unit 6 'console' mode!)
+const CONSOLE_BOX: Box2D = { minX: -0.58, maxX: 0.58, minZ: -0.72, maxZ: 0.42 };
 
 function resolveCircleAABB(pos: THREE.Vector3, radius: number, box: Box2D): void {
   const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
@@ -309,8 +372,8 @@ export class EscapeWorld3D {
   private traderMesh!: THREE.Group;
 
   // Dynamic Theme & Dual-Room Connected Architecture (Room A + Room B!)
-  private themeWallTextures!: Record<LevelId, THREE.CanvasTexture>;
-  private themeFloorTextures!: Record<LevelId, THREE.CanvasTexture>;
+  private themeWallTextures!: Record<SceneKey, THREE.CanvasTexture>;
+  private themeFloorTextures!: Record<SceneKey, THREE.CanvasTexture>;
   private wallMat!: THREE.MeshStandardMaterial;
   private floorMat!: THREE.MeshStandardMaterial;
   private ceilingMat!: THREE.MeshStandardMaterial;
@@ -326,6 +389,14 @@ export class EscapeWorld3D {
   private room2DoorOpenLerp = 0;
   private room2DoorSignUnlocked = false;
   private room2PropGroups = new Map<LevelId, THREE.Group>();
+
+  // Unit 6 Bespoke 3D Landmark Repair Consoles (World Map / Paris Tower / Big Ben Gears / UN Console)
+  private consoleRoot = new THREE.Group();
+  private consoleHitCylinder!: THREE.Mesh;
+  private consoleGroups = new Map<LevelId, THREE.Group>();
+  private consoleSpinners: THREE.Object3D[] = [];
+  private consolePillars: THREE.Mesh[] = [];
+  private consoleExitRing!: THREE.Mesh;
 
   // Patrol Guard Robot outside bars (calm, kid-friendly timing!)
   private guardGroup = new THREE.Group();
@@ -358,6 +429,8 @@ export class EscapeWorld3D {
 
   public state: EscapeState = {
     screen: 'title',
+    unitId: 'g5a_u5',
+    mode: 'tunnel',
     levelId: 1,
     day: 1,
     minutes: 9 * 60,
@@ -458,24 +531,32 @@ export class EscapeWorld3D {
 
   private buildEnvironment(): void {
     this.themeWallTextures = {
-      1: createConcreteWallTexture(),
-      2: createAirportWallTexture(),
-      3: createMuseumWallTexture(),
-      4: createBambooCabinWallTexture()
+      g5a_u5_1: createConcreteWallTexture(),
+      g5a_u5_2: createAirportWallTexture(),
+      g5a_u5_3: createMuseumWallTexture(),
+      g5a_u5_4: createBambooCabinWallTexture(),
+      g5a_u6_1: createObservatoryWallTexture(),
+      g5a_u6_2: createParisWallTexture(),
+      g5a_u6_3: createBigBenWallTexture(),
+      g5a_u6_4: createUNHallWallTexture()
     };
     this.themeFloorTextures = {
-      1: createFloorTexture(),
-      2: createAirportFloorTexture(),
-      3: createMuseumFloorTexture(),
-      4: createBambooFloorTexture()
+      g5a_u5_1: createFloorTexture(),
+      g5a_u5_2: createAirportFloorTexture(),
+      g5a_u5_3: createMuseumFloorTexture(),
+      g5a_u5_4: createBambooFloorTexture(),
+      g5a_u6_1: createObservatoryFloorTexture(),
+      g5a_u6_2: createParisFloorTexture(),
+      g5a_u6_3: createBigBenFloorTexture(),
+      g5a_u6_4: createUNHallFloorTexture()
     };
     const woodTex = createWoodTexture();
     const rugTex = createPandaRugTexture();
     const dirtTex = createTunnelDirtTexture();
     const posterTex = createChengduPosterTexture();
 
-    this.wallMat = new THREE.MeshStandardMaterial({ map: this.themeWallTextures[1], roughness: 0.84 });
-    this.floorMat = new THREE.MeshStandardMaterial({ map: this.themeFloorTextures[1], roughness: 0.82 });
+    this.wallMat = new THREE.MeshStandardMaterial({ map: this.themeWallTextures.g5a_u5_1, roughness: 0.84 });
+    this.floorMat = new THREE.MeshStandardMaterial({ map: this.themeFloorTextures.g5a_u5_1, roughness: 0.82 });
     this.ceilingMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.92 });
     const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
     this.barMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.72, roughness: 0.35 });
@@ -547,7 +628,7 @@ export class EscapeWorld3D {
     this.room2DoorSign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.72, 0.44),
       new THREE.MeshStandardMaterial({
-        map: createRoom2DoorSignTexture(SCENE_THEMES[1].room2Name, false),
+        map: createRoom2DoorSignTexture(SCENE_THEMES.g5a_u5_1.room2Name, false),
         roughness: 0.45
       })
     );
@@ -563,8 +644,9 @@ export class EscapeWorld3D {
       outline: doorOutline,
       getPrompt: () => {
         if (this.state.tunnelPercent >= 50) return null;
-        const theme = SCENE_THEMES[this.state.levelId];
-        return `🔒 ${theme.room2Name} Door — Dig Tunnel to 50% to Open! (${Math.floor(this.state.tunnelPercent)}%/50%)`;
+        const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+        const verb = this.state.mode === 'console' ? 'Repair Console' : 'Dig Tunnel';
+        return `🔒 ${theme.room2Name} Door — ${verb} to 50% to Open! (${Math.floor(this.state.tunnelPercent)}%/50%)`;
       }
     });
 
@@ -637,8 +719,8 @@ export class EscapeWorld3D {
     deskSign.position.set(2.88, 1.88, -1.15);
     this.scene.add(deskSign);
 
-    // ===== 4 ILLUSTRATED UNIT 5 WALL CLUE PHOTOS (Part 1 & 2 in Room A; Part 3 & 4 in Connected Room B!) =====
-    const initClues = getLevelClues(1);
+    // ===== 4 ILLUSTRATED WALL CLUE PHOTOS (Part 1 & 2 in Room A; Part 3 & 4 in Connected Room B!) =====
+    const initClues = getLevelClues('g5a_u5', 1);
     const cluePlacements: Array<{
       slotIdx: number;
       id: string;
@@ -686,9 +768,10 @@ export class EscapeWorld3D {
         hitMeshes: [clueMesh],
         outline: clueOutline,
         getPrompt: () => {
-          const clue = getLevelClues(this.state.levelId)[cp.slotIdx];
+          const clue = getLevelClues(this.state.unitId, this.state.levelId)[cp.slotIdx];
           if (this.state.tunnelPercent < clue.unlockAtPercent) {
-            return `🔒 ${clue.lesson} unlocks at ${clue.unlockAtPercent}% Tunnel!`;
+            const act = this.state.mode === 'console' ? 'Console Repair' : 'Tunnel';
+            return `🔒 ${clue.lesson} unlocks at ${clue.unlockAtPercent}% ${act}!`;
           }
           const done = this.state.verifiedClues.includes(clue.id);
           return done
@@ -745,10 +828,12 @@ export class EscapeWorld3D {
       id: 'bed',
       hitMeshes: [bedFrame, mattress, blanket, pillow],
       outline: bedOutline,
-      getPrompt: () =>
-        this.state.toolLevel === 0
-          ? '🛏️ [F / Click] Grab Small Spoon under the Bed!'
-          : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)'
+      getPrompt: () => {
+        const t1 = getUnitDef(this.state.unitId).tools[1];
+        return this.state.toolLevel === 0
+          ? `${t1.emoji} [F / Click] Grab ${t1.name} here!`
+          : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)';
+      }
     });
 
     // ===== 2. SECRET TUNNEL & PANDA RUG =====
@@ -840,32 +925,47 @@ export class EscapeWorld3D {
     const holeOutline = this.addGlowOutline(holeGroup, [1.7, 0.25, 1.7], [0, 0.12, 0]);
     this.scene.add(holeGroup);
 
+    // ===== 2B. UNIT 6 BESPOKE 3D LANDMARK REPAIR CONSOLES (centerpiece at 0, 0, -0.15) =====
+    this.buildLandmarkConsoles();
+
     this.interactables.push({
       id: 'tunnel',
-      hitMeshes: [this.holeRimMesh, this.holeMesh, this.holeHitCylinder],
+      hitMeshes: [this.holeRimMesh, this.holeMesh, this.holeHitCylinder, this.consoleHitCylinder],
       outline: holeOutline,
       getPrompt: () => {
-        if (!this.state.rugOpen) return null;
-        const levelClues = getLevelClues(this.state.levelId);
+        const unit = getUnitDef(this.state.unitId);
+        const tools = unit.tools;
+        const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+        const isConsole = this.state.mode === 'console';
+        if (!isConsole && !this.state.rugOpen) return null;
+        const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
         if (this.state.tunnelPercent >= 100) {
           if (this.state.verifiedClues.length < levelClues.length) {
-            return `🖼️ Tunnel 100%! Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4)!`;
+            return `🖼️ 100% Ready! Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4)!`;
           }
-          return this.state.hasFlightPass
-            ? '🚀 [F / Click] CRAWL OUT & FLY TO CHENGDU!'
-            : '🔐 Tunnel 100%! Open the Wall Safe (Right Back) to get the Plane Pass!';
+          if (this.state.hasFlightPass) {
+            return isConsole
+              ? `🚀 [F / Click] ACTIVATE ${theme.consoleName?.toUpperCase() || 'PORTAL'} & LAUNCH WORLD FLIGHT!`
+              : `🚀 [F / Click] CRAWL OUT & FLY TO ${unit.destinationName.toUpperCase()}!`;
+          }
+          return `🔐 100% Ready! Open the Wall Safe in ${theme.room2Name} to get the ${unit.passName}!`;
         }
-        if (this.state.toolLevel === 0) return '⚠️ Look LEFT at the Bed to get Small Spoon first!';
+        if (this.state.toolLevel === 0) {
+          return `⚠️ Look LEFT at the Bed/Gear Bench to grab ${tools[1].name} first!`;
+        }
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
         const chapterClue = levelClues[layer];
         if (!this.state.verifiedClues.includes(chapterClue.id)) {
-          return `🖼️ Check the ${chapterClue.lesson} Wall Photo first to dig Layer ${layer + 1}!`;
+          return `🖼️ Check the ${chapterClue.lesson} Wall Photo first to unlock Part ${layer + 1}!`;
         }
         const neededTool = layer + 1;
         if (this.state.toolLevel < neededTool) {
-          return `🧱 Too hard! Go to TOOL DESK (Right) for FREE ${TOOLS[neededTool].name}!`;
+          return `🔧 Upgrade needed! Go to TOOL DESK (Right) for FREE ${tools[neededTool].name}!`;
         }
-        return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${TUNNEL_LAYER_NAMES[layer]})`;
+        const layerName = unit.layerNames[layer];
+        return isConsole
+          ? `⚙️ [F / Click] REPAIR ${theme.consoleName || 'CONSOLE'} (${Math.floor(this.state.tunnelPercent)}% · ${layerName})`
+          : `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${layerName})`;
       }
     });
 
@@ -883,10 +983,12 @@ export class EscapeWorld3D {
       id: 'rug',
       hitMeshes: [rugMesh],
       outline: rugOutline,
-      getPrompt: () =>
-        this.state.rugOpen
+      getPrompt: () => {
+        if (this.state.mode === 'console') return null;
+        return this.state.rugOpen
           ? '🧶 [F / R] Cover the Hole with the Rug! (Hide from Guard)'
-          : '🧶 [F / R] Roll Up Panda Rug to Reveal Floor!'
+          : '🧶 [F / R] Roll Up Panda Rug to Reveal Floor!';
+      }
     });
 
     // ===== 3. TRADE DESK =====
@@ -921,11 +1023,14 @@ export class EscapeWorld3D {
       hitMeshes: [deskTop, lantern],
       outline: deskOutline,
       getPrompt: () => {
-        if (this.state.toolLevel === 0) return '🛠️ [F / Click] TOOL DESK (Get Small Spoon under Bed first!)';
-        const next = TOOLS[this.state.toolLevel + 1];
+        const tools = getUnitDef(this.state.unitId).tools;
+        if (this.state.toolLevel === 0) {
+          return `🛠️ [F / Click] TOOL DESK (Grab ${tools[1].name} on the Left first!)`;
+        }
+        const next = tools[this.state.toolLevel + 1];
         return next
-          ? `🛠️ [F / Click] FREE TOOL DESK → Unlock ${next.name} (Learn 1 Word!)`
-          : '🛠️ [F / Click] TOOL DESK (Max Tool: Super Laser Drill!)';
+          ? `🛠️ [F / Click] FREE TOOL DESK → Unlock ${next.name} (Learn English!)`
+          : `🛠️ [F / Click] TOOL DESK (Max Tool: ${tools[tools.length - 1].name}!)`;
       }
     });
 
@@ -981,13 +1086,167 @@ export class EscapeWorld3D {
       outline: safeOutline,
       getPrompt: () => {
         if (this.state.safeCracked) return null;
-        const total = getLevelClues(this.state.levelId).length;
+        const unit = getUnitDef(this.state.unitId);
+        const total = getLevelClues(this.state.unitId, this.state.levelId).length;
+        const act = this.state.mode === 'console' ? 'Console' : 'Tunnel';
         if (this.state.tunnelPercent < 100 || this.state.verifiedClues.length < total) {
-          return `🔒 Wall Safe unlocks at 100% Tunnel (Photos ${this.state.verifiedClues.length}/${total} · Tunnel ${Math.floor(this.state.tunnelPercent)}%)`;
+          return `🔒 Wall Safe unlocks at 100% ${act} (Photos ${this.state.verifiedClues.length}/${total} · ${Math.floor(this.state.tunnelPercent)}%)`;
         }
-        return '🔐 [F / Click] Unlock Wall Safe → Get ✈️ Chengdu Plane Pass!';
+        return `🔐 [F / Click] Unlock Wall Safe → Get ✈️ ${unit.passName}!`;
       }
     });
+  }
+
+  private buildLandmarkConsoles(): void {
+    this.consoleRoot.position.set(0, 0, -0.15);
+    this.consoleRoot.visible = false;
+
+    this.consoleHitCylinder = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.96, 0.96, 1.75, 16),
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    this.consoleHitCylinder.position.y = 0.88;
+    this.consoleHitCylinder.visible = false;
+    this.consoleRoot.add(this.consoleHitCylinder);
+
+    this.consoleExitRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.76, 0.96, 28),
+      new THREE.MeshBasicMaterial({ color: '#4ade80', side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+    );
+    this.consoleExitRing.rotation.x = -Math.PI / 2;
+    this.consoleExitRing.position.y = 0.04;
+    this.consoleExitRing.visible = false;
+    this.consoleRoot.add(this.consoleExitRing);
+
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', metalness: 0.85, roughness: 0.25 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.65, roughness: 0.35 });
+    const cyanGlow = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.75,
+      roughness: 0.25
+    });
+
+    // Level 1 (Lesson 19): 3D Holographic World Map Pedestal
+    const c1 = new THREE.Group();
+    const base1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.68, 0.82, 16), slateMat);
+    base1.position.y = 0.41;
+    const rim1 = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.04, 10, 24), brassMat);
+    rim1.rotation.x = Math.PI / 2;
+    rim1.position.y = 0.84;
+    const globe = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 18, 16),
+      new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0369a1', emissiveIntensity: 0.55, roughness: 0.35 })
+    );
+    globe.position.y = 1.24;
+    const orbit1 = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.025, 8, 28), brassMat);
+    orbit1.position.y = 1.24;
+    orbit1.rotation.x = 1.05;
+    const orbit2 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.02, 8, 28),
+      new THREE.MeshBasicMaterial({ color: '#4ade80' })
+    );
+    orbit2.position.y = 1.24;
+    orbit2.rotation.y = 0.7;
+    orbit2.rotation.x = 0.5;
+    c1.add(base1, rim1, globe, orbit1, orbit2);
+    this.consoleSpinners.push(globe, orbit1, orbit2);
+    this.consoleRoot.add(c1);
+    this.consoleGroups.set(1, c1);
+
+    // Level 2 (Lesson 20): 3D Paris Eiffel Signal Tower
+    const c2 = new THREE.Group();
+    const base2 = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.55, 0.86), slateMat);
+    base2.position.y = 0.275;
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.35, 4), brassMat);
+    spire.position.y = 1.22;
+    spire.rotation.y = Math.PI / 4;
+    const ringBlue = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.024, 8, 24), cyanGlow);
+    ringBlue.rotation.x = Math.PI / 2;
+    ringBlue.position.y = 1.05;
+    const ringWhite = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.024, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#f8fafc' })
+    );
+    ringWhite.rotation.x = Math.PI / 2;
+    ringWhite.position.y = 1.35;
+    const ringRed = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.024, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#f43f5e' })
+    );
+    ringRed.rotation.x = Math.PI / 2;
+    ringRed.position.y = 1.64;
+    const beaconTop = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), cyanGlow);
+    beaconTop.position.y = 1.92;
+    c2.add(base2, spire, ringBlue, ringWhite, ringRed, beaconTop);
+    this.consoleSpinners.push(spire, ringBlue, ringWhite, ringRed);
+    c2.visible = false;
+    this.consoleRoot.add(c2);
+    this.consoleGroups.set(2, c2);
+
+    // Level 3 (Lesson 21): 3D Big Ben Giant Clockwork Gears
+    const c3 = new THREE.Group();
+    const base3 = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.78, 0.78), slateMat);
+    base3.position.y = 0.39;
+    const dialFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.38, 0.38, 0.08, 24),
+      new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#f59e0b', emissiveIntensity: 0.4 })
+    );
+    dialFace.rotation.x = Math.PI / 2;
+    dialFace.position.set(0, 1.22, -0.1);
+    const gear1 = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 8, 12), brassMat);
+    gear1.position.set(0, 1.22, 0.05);
+    const gear2 = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 8, 10), brassMat);
+    gear2.position.set(0.34, 0.96, 0.08);
+    const gear3 = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 8, 10), cyanGlow);
+    gear3.position.set(-0.32, 0.96, 0.08);
+    c3.add(base3, dialFace, gear1, gear2, gear3);
+    this.consoleSpinners.push(gear1, gear2, gear3);
+    c3.visible = false;
+    this.consoleRoot.add(c3);
+    this.consoleGroups.set(3, c3);
+
+    // Level 4 (Lesson 22): 3D UN World Report & Earth Hologram Console
+    const c4 = new THREE.Group();
+    const base4 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.62, 0.72, 0.76, 16),
+      new THREE.MeshStandardMaterial({ color: '#0369a1', metalness: 0.55, roughness: 0.3 })
+    );
+    base4.position.y = 0.38;
+    const unOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 1), cyanGlow);
+    unOrb.position.y = 1.28;
+    const pillarColors = ['#fbbf24', '#4ade80', '#38bdf8'];
+    const pillarOffsets: Array<[number, number]> = [
+      [-0.36, -0.22],
+      [0.36, -0.22],
+      [0, 0.38]
+    ];
+    for (let i = 0; i < 3; i++) {
+      const pil = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.55, 0.14),
+        new THREE.MeshStandardMaterial({
+          color: pillarColors[i],
+          emissive: pillarColors[i],
+          emissiveIntensity: 0.45,
+          roughness: 0.25
+        })
+      );
+      pil.position.set(pillarOffsets[i][0], 0.85, pillarOffsets[i][1]);
+      c4.add(pil);
+      this.consolePillars.push(pil);
+    }
+    c4.add(base4, unOrb);
+    this.consoleSpinners.push(unOrb);
+    c4.visible = false;
+    this.consoleRoot.add(c4);
+    this.consoleGroups.set(4, c4);
+
+    this.scene.add(this.consoleRoot);
   }
 
   private buildRoom2ThemeProps(woodMat: THREE.Material): void {
@@ -1055,21 +1314,26 @@ export class EscapeWorld3D {
     this.room2PropGroups.set(4, g4);
   }
 
-  private refreshRoom2DoorSign(levelId: LevelId, unlocked: boolean): void {
+  private refreshRoom2DoorSign(unitId: UnitId, levelId: LevelId, unlocked: boolean): void {
     this.room2DoorSignUnlocked = unlocked;
     const mat = this.room2DoorSign.material as THREE.MeshStandardMaterial;
     if (mat.map) mat.map.dispose();
-    mat.map = createRoom2DoorSignTexture(SCENE_THEMES[levelId].room2Name, unlocked);
+    const theme = getSceneTheme(unitId, levelId);
+    const unlockHint =
+      getUnitDef(unitId).mode === 'console' ? 'Repair Console to 50% to Open Door!' : 'Dig Tunnel to 50% to Open Door!';
+    mat.map = createRoom2DoorSignTexture(theme.room2Name, unlocked, unlockHint);
     mat.needsUpdate = true;
   }
 
-  private applySceneTheme(levelId: LevelId): void {
-    const theme = SCENE_THEMES[levelId];
+  private applySceneTheme(unitId: UnitId, levelId: LevelId): void {
+    const key: SceneKey = `${unitId}_${levelId}`;
+    const theme = SCENE_THEMES[key];
+    const isConsole = getUnitDef(unitId).mode === 'console';
     this.scene.background = new THREE.Color(theme.bgColor);
     this.scene.fog = new THREE.Fog(theme.fogColor, 9, 24);
-    this.wallMat.map = this.themeWallTextures[levelId];
+    this.wallMat.map = this.themeWallTextures[key];
     this.wallMat.needsUpdate = true;
-    this.floorMat.map = this.themeFloorTextures[levelId];
+    this.floorMat.map = this.themeFloorTextures[key];
     this.floorMat.needsUpdate = true;
     this.ceilingMat.color.set(theme.ceilingColor);
     this.barMat.color.set(theme.barColor);
@@ -1080,10 +1344,17 @@ export class EscapeWorld3D {
     this.corrLight2.color.set(theme.corrLightColor);
     this.airportGlassPane.visible = theme.showGlassPane;
 
+    this.rugGroup.visible = !isConsole;
+    this.consoleRoot.visible = isConsole;
+    this.consoleHitCylinder.visible = isConsole;
+    for (const [lid, grp] of this.consoleGroups.entries()) {
+      grp.visible = isConsole && lid === levelId;
+    }
+
     for (const [lid, grp] of this.room2PropGroups.entries()) {
       grp.visible = lid === levelId;
     }
-    this.refreshRoom2DoorSign(levelId, false);
+    this.refreshRoom2DoorSign(unitId, levelId, false);
   }
 
   private buildHeldTools(): void {
@@ -1395,8 +1666,8 @@ export class EscapeWorld3D {
     this.escapeAnimTimer = 0;
   }
 
-  private refreshWallPosterTextures(levelId: LevelId): void {
-    const clues = getLevelClues(levelId);
+  private refreshWallPosterTextures(unitId: UnitId, levelId: LevelId): void {
+    const clues = getLevelClues(unitId, levelId);
     for (const clue of clues) {
       const mesh = this.clueMeshes.get(clue.id);
       if (!mesh) continue;
@@ -1413,7 +1684,7 @@ export class EscapeWorld3D {
     }
   }
 
-  public startNewGame(levelId: LevelId = this.state.levelId): void {
+  public startNewGame(unitId: UnitId = this.state.unitId, levelId: LevelId = this.state.levelId): void {
     sfx.unlock();
     this.cancelPendingEscapeTimer();
     this.clearRemoteMove();
@@ -1421,20 +1692,23 @@ export class EscapeWorld3D {
     this.draggingLook = false;
     this.wasPointerLocked = false;
 
-    const lv = getLevelDef(levelId);
+    const unit = getUnitDef(unitId);
+    const lv = getUnitLevelDef(unitId, levelId);
     const firstClue = lv.clues[0];
-    this.applySceneTheme(levelId);
-    this.refreshWallPosterTextures(levelId);
+    this.applySceneTheme(unitId, levelId);
+    this.refreshWallPosterTextures(unitId, levelId);
     this.room2DoorOpenLerp = 0;
     this.room2Door.position.x = 0;
 
-    this.playerPos.set(0, 1.62, 1.35);
+    this.playerPos.set(0, 1.62, 1.45);
     this.yaw = 0.25;
-    this.pitch = -0.14;
+    this.pitch = -0.12;
     this.unlockedLayer = 0;
     for (const frame of this.clueVerifiedFrames.values()) frame.visible = false;
     this.state = {
       screen: 'playing',
+      unitId,
+      mode: unit.mode,
       levelId,
       day: levelId,
       minutes: 9 * 60,
@@ -1444,7 +1718,7 @@ export class EscapeWorld3D {
       tunnelPercent: 0,
       toolLevel: 0,
       toolStowed: false,
-      rugOpen: false,
+      rugOpen: unit.mode === 'console',
       safeCracked: false,
       hasFlightPass: false,
       guardStatus: 'safe',
@@ -1454,8 +1728,11 @@ export class EscapeWorld3D {
       interactPrompt: null,
       toastText: `${lv.lesson} · Part 1: Click the Wall Photo (${firstClue.wordsLabel}) to start!`,
       toastColor: '#38bdf8',
-      dialogueSpeaker: `${lv.emoji} Level ${lv.id} · ${lv.lesson}`,
-      dialogueText: `Learn ${firstClue.wordsLabel} first, grab the Spoon, and dig to 25%!`,
+      dialogueSpeaker: `${lv.emoji} ${unit.unitLabel} · ${lv.lesson}`,
+      dialogueText:
+        unit.mode === 'console'
+          ? `Learn ${firstClue.wordsLabel} first, grab ${unit.tools[1].name}, and repair the Landmark Console to 25%!`
+          : `Learn ${firstClue.wordsLabel} first, grab the Spoon, and dig to 25%!`,
       dialogueAccent: '#4ade80'
     };
     this.toastTimer = 5.5;
@@ -1500,16 +1777,32 @@ export class EscapeWorld3D {
 
   private refreshTunnelVisuals(): void {
     const pct = this.state.tunnelPercent;
+    const isConsole = this.state.mode === 'console';
+    const readyExit =
+      pct >= 100 &&
+      this.state.hasFlightPass &&
+      this.state.verifiedClues.length >= getLevelClues(this.state.unitId, this.state.levelId).length;
+
+    if (isConsole) {
+      this.holeMesh.visible = false;
+      this.holeRimMesh.visible = false;
+      this.holeHitCylinder.visible = false;
+      this.ladderGroup.visible = false;
+      this.dirtMound.visible = false;
+      this.exitBeamGroup.visible = readyExit;
+      this.consoleExitRing.visible = readyExit;
+      this.consoleHitCylinder.visible = true;
+      return;
+    }
+
+    this.consoleExitRing.visible = false;
+    this.consoleHitCylinder.visible = false;
     const hasHole = this.state.rugOpen && pct > 0;
     this.holeMesh.visible = hasHole;
     this.holeRimMesh.visible = this.state.rugOpen;
     this.holeHitCylinder.visible = this.state.rugOpen;
     this.ladderGroup.visible = hasHole && pct >= 35;
-    this.exitBeamGroup.visible =
-      this.state.rugOpen &&
-      pct >= 100 &&
-      this.state.hasFlightPass &&
-      this.state.verifiedClues.length >= getLevelClues(this.state.levelId).length;
+    this.exitBeamGroup.visible = this.state.rugOpen && readyExit;
 
     const moundScale = Math.min(1.2, (pct / 100) * 1.15);
     this.dirtMound.scale.set(moundScale, moundScale, moundScale);
@@ -1517,7 +1810,7 @@ export class EscapeWorld3D {
   }
 
   public toggleRugQuick(): void {
-    if (this.state.screen !== 'playing') return;
+    if (this.state.screen !== 'playing' || this.state.mode === 'console') return;
     if (this.playerPos.distanceTo(new THREE.Vector3(0, 1.62, 0)) > 2.95) {
       this.showToast('Walk closer to the Panda Rug first!', '#fbbf24', 1.8);
       return;
@@ -1534,10 +1827,11 @@ export class EscapeWorld3D {
 
   public toggleStowTool(): void {
     if (this.state.toolLevel === 0) return;
+    const tools = getUnitDef(this.state.unitId).tools;
     this.state.toolStowed = !this.state.toolStowed;
     this.refreshToolViewmodel();
     this.showToast(
-      this.state.toolStowed ? 'Tool hidden behind your back!' : `${TOOLS[this.state.toolLevel].name} ready!`,
+      this.state.toolStowed ? 'Tool hidden behind your back!' : `${tools[this.state.toolLevel].name} ready!`,
       '#93c5fd',
       1.6
     );
@@ -1548,13 +1842,24 @@ export class EscapeWorld3D {
     const target = this.state.interactTarget;
     if (!target) return;
 
+    const unit = getUnitDef(this.state.unitId);
+    const tools = unit.tools;
+    const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+    const isConsole = this.state.mode === 'console';
+
     if (target === 'bed') {
       if (this.state.toolLevel === 0) {
         this.state.toolLevel = 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
         sfx.playUpgrade();
-        this.showToast('Got SMALL SPOON! Now lift the PANDA RUG & DIG!', '#fde047', 4.6);
+        this.showToast(
+          isConsole
+            ? `Got ${tools[1].name}! Now click the ${theme.consoleName || 'Landmark Console'} to repair!`
+            : `Got ${tools[1].name}! Now lift the PANDA RUG & DIG!`,
+          '#fde047',
+          4.6
+        );
       } else {
         this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 12);
         this.advanceClock(45);
@@ -1565,13 +1870,15 @@ export class EscapeWorld3D {
       return;
     }
 
-    const levelClues = getLevelClues(this.state.levelId);
+    const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
     const wallClue = levelClues.find((c) => c.id === target);
     if (wallClue) {
       if (this.state.tunnelPercent < wallClue.unlockAtPercent) {
         sfx.playError();
         this.showToast(
-          `🔒 Dig the tunnel to ${wallClue.unlockAtPercent}% to unlock ${wallClue.lesson}!`,
+          isConsole
+            ? `🔒 Repair the Console to ${wallClue.unlockAtPercent}% to unlock ${wallClue.lesson}!`
+            : `🔒 Dig the tunnel to ${wallClue.unlockAtPercent}% to unlock ${wallClue.lesson}!`,
           '#fb923c',
           4.0
         );
@@ -1584,9 +1891,10 @@ export class EscapeWorld3D {
 
     if (target === 'room2_door') {
       sfx.playError();
-      const theme = SCENE_THEMES[this.state.levelId];
       this.showToast(
-        `🔒 ${theme.room2Name} Door opens at 50% Tunnel! Keep digging!`,
+        isConsole
+          ? `🔒 ${theme.room2Name} Door opens at 50% Console Repair! Keep going!`
+          : `🔒 ${theme.room2Name} Door opens at 50% Tunnel! Keep digging!`,
         '#fbbf24',
         4.2
       );
@@ -1609,10 +1917,17 @@ export class EscapeWorld3D {
           return;
         }
         if (!this.state.hasFlightPass) {
-          this.showToast('Tunnel 100%! Unlock the Wall Safe (Right Back) to get the Chengdu Plane Pass!', '#fbbf24', 4.5);
+          this.showToast(
+            `100% Ready! Unlock the Wall Safe in ${theme.room2Name} to get your ${unit.passName}!`,
+            '#fbbf24',
+            4.5
+          );
           return;
         }
-        this.callbacks.onTriggerWordBoost('final_escape', '✈️ BUILD THE FINAL SENTENCE TO FLY TO CHENGDU!');
+        this.callbacks.onTriggerWordBoost(
+          'final_escape',
+          `✈️ BUILD THE FINAL SENTENCE TO FLY TO ${unit.destinationName.toUpperCase()}!`
+        );
         return;
       }
       this.performDig();
@@ -1629,13 +1944,13 @@ export class EscapeWorld3D {
       if (this.state.tunnelPercent < 100 || this.state.verifiedClues.length < levelClues.length) {
         sfx.playError();
         this.showToast(
-          `🔒 Dig to 100% & finish all 4 Chapters first! (Photos ${this.state.verifiedClues.length}/${levelClues.length} · Tunnel ${Math.floor(this.state.tunnelPercent)}%)`,
+          `🔒 Reach 100% & finish all 4 Chapters first! (Photos ${this.state.verifiedClues.length}/${levelClues.length} · ${Math.floor(this.state.tunnelPercent)}%)`,
           '#fb923c',
           4.5
         );
         return;
       }
-      this.callbacks.onTriggerWordBoost('safe', '🔐 UNLOCK WALL SAFE → ✈️ CHENGDU PLANE PASS!', 4);
+      this.callbacks.onTriggerWordBoost('safe', `🔐 UNLOCK WALL SAFE → ✈️ ${unit.passName.toUpperCase()}!`, 4);
       return;
     }
   }
@@ -1645,7 +1960,10 @@ export class EscapeWorld3D {
   }
 
   private performDig(): void {
-    const lv = getLevelDef(this.state.levelId);
+    const unit = getUnitDef(this.state.unitId);
+    const tools = unit.tools;
+    const isConsole = this.state.mode === 'console';
+    const lv = getUnitLevelDef(this.state.unitId, this.state.levelId);
     const prevPercent = this.state.tunnelPercent;
     const layer = Math.min(3, Math.floor(prevPercent / 25));
     const chapterClue = lv.clues[layer];
@@ -1659,15 +1977,15 @@ export class EscapeWorld3D {
       return;
     }
     if (this.state.toolLevel === 0) {
-      this.showToast('🛏️ Look LEFT at the Bed to get your Small Spoon first!', '#fbbf24', 3.8);
+      this.showToast(`🛏️ Look LEFT to grab your ${tools[1].name} first!`, '#fbbf24', 3.8);
       return;
     }
     const neededTool = layer + 1;
     if (this.state.toolLevel < neededTool) {
       sfx.playError();
-      const next = TOOLS[neededTool];
+      const next = tools[neededTool];
       this.showToast(
-        `🧱 ${TUNNEL_LAYER_NAMES[layer]} is too hard! Go to TOOL DESK (Right) for FREE ${next.name}!`,
+        `🔧 ${unit.layerNames[layer]} needs an upgrade! Go to TOOL DESK (Right) for FREE ${next.name}!`,
         '#fb923c',
         5.0
       );
@@ -1685,7 +2003,7 @@ export class EscapeWorld3D {
       this.refreshToolViewmodel();
     }
 
-    const tool = TOOLS[this.state.toolLevel];
+    const tool = tools[this.state.toolLevel];
     if (this.state.energy < tool.energyCost) {
       sfx.playError();
       this.showToast('Out of Energy! Quick 1-word check for FREE FULL ENERGY!', '#fb923c', 3.5);
@@ -1700,14 +2018,14 @@ export class EscapeWorld3D {
 
     const isCrit = this.state.digCritPhase >= 0.34 && this.state.digCritPhase <= 0.66;
     const rawGain = Math.max(4, Math.round(tool.power * (isCrit ? 1.7 : 1)));
-    // Cap each dig at the next 25% chapter boundary so all 4 chapters unlock cleanly!
+    // Cap each step at the next 25% chapter boundary so all 4 chapters unlock cleanly!
     const nextMilestone = Math.min(100, (this.unlockedLayer + 1) * 25);
     const cappedTarget = prevPercent < nextMilestone ? Math.min(nextMilestone, prevPercent + rawGain) : prevPercent + rawGain;
     this.state.tunnelPercent = Math.min(100, cappedTarget);
     const gain = this.state.tunnelPercent - prevPercent;
 
-    sfx.playDig(layer, this.state.toolLevel, isCrit);
-    this.spawnDirtBurst(layer, isCrit ? 14 : 8);
+    sfx.playDig(isConsole ? 3 : layer, this.state.toolLevel, isCrit);
+    this.spawnDirtBurst(isConsole ? 3 : layer, isCrit ? 14 : 8, isConsole ? 1.05 : 0.12);
     this.refreshTunnelVisuals();
 
     // Story Layer Milestones (Chapter 1 -> 2 -> 3 -> 4)
@@ -1738,8 +2056,8 @@ export class EscapeWorld3D {
         if (reachedTier < 4) {
           const nextClue = lv.clues[reachedTier];
           if (reachedTier === 2) {
-            const theme = SCENE_THEMES[this.state.levelId];
-            this.refreshRoom2DoorSign(this.state.levelId, true);
+            const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+            this.refreshRoom2DoorSign(this.state.unitId, this.state.levelId, true);
             this.showToast(
               `🔓 ${theme.room2Name} DOOR OPENED! Walk through the back doorway for Part 3 (${nextClue.wordsLabel})!`,
               '#4ade80',
@@ -1753,8 +2071,9 @@ export class EscapeWorld3D {
             );
           }
         } else {
+          const theme = getSceneTheme(this.state.unitId, this.state.levelId);
           this.showToast(
-            '🎉 TUNNEL 100%! Walk into Room 2 to open the Wall Safe for your Chengdu Plane Pass!',
+            `🎉 100% COMPLETE! Walk into ${theme.room2Name} to open the Wall Safe for your ${unit.passName}!`,
             '#4ade80',
             5.5
           );
@@ -1762,31 +2081,32 @@ export class EscapeWorld3D {
       }
     }
 
-    // Celebratory Unit 5 Word Sticker discovery from current unlocked chapter words!
+    // Celebratory Word Sticker discovery from current unlocked chapter words!
     const findChance = isCrit ? 0.72 : 0.44;
+    const critTag = isConsole ? '⚡ SUPER REPAIR! ' : '⚡ SUPER DIG! ';
     if (!triggeredMilestone && Math.random() < findChance) {
       const unlockedWords = lv.words.filter((w) => w.chapter <= this.getUnlockedChapter());
       const word = unlockedWords[Math.floor(Math.random() * unlockedWords.length)] || lv.words[0];
       sfx.playTreasure();
       this.showToast(
-        `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${word.emoji} ${word.en} (${word.zh})!`,
+        `${isCrit ? critTag : ''}Found ${word.emoji} ${word.en} (${word.zh})!`,
         '#fde047',
         4.2
       );
       this.showDialogue(`🔊 Word Found: "${word.en}" (${word.zh})`, `“${word.exampleSentence}”`, '#67e8f9', 4.8);
       speech.speakAmbient(word.en, 0.82, 1300);
     } else if (isCrit && !triggeredMilestone) {
-      this.showToast(`⚡ SUPER DIG! Tunnel +${gain}%!`, '#34d399', 2.8);
+      this.showToast(`${critTag}+${gain}%!`, '#34d399', 2.8);
     }
 
     this.emitState();
   }
 
-  private spawnDirtBurst(layer: number, count: number): void {
+  private spawnDirtBurst(layer: number, count: number, spawnY = 0.12): void {
     const mat = this.dirtParticleMats[layer] || this.dirtParticleMats[0];
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.set((Math.random() - 0.5) * 0.5, 0.12, -0.15 + (Math.random() - 0.5) * 0.5);
+      m.position.set((Math.random() - 0.5) * 0.5, spawnY, -0.15 + (Math.random() - 0.5) * 0.5);
       this.scene.add(m);
       this.dirtParticles.push({
         mesh: m,
@@ -1808,8 +2128,11 @@ export class EscapeWorld3D {
 
   public applyWordReward(rewardType: BoostRewardType, wordEn: string, clueId?: string): void {
     sfx.playUpgrade();
+    const unit = getUnitDef(this.state.unitId);
+    const tools = unit.tools;
+    const isConsole = this.state.mode === 'console';
     if (rewardType === 'clue_verify' && clueId) {
-      const levelClues = getLevelClues(this.state.levelId);
+      const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
       if (!this.state.verifiedClues.includes(clueId)) {
         this.state.verifiedClues.push(clueId);
         const frame = this.clueVerifiedFrames.get(clueId);
@@ -1818,9 +2141,9 @@ export class EscapeWorld3D {
       const clue = levelClues.find((c) => c.id === clueId);
       const count = this.state.verifiedClues.length;
       if (clue && clue.chapter === 1 && this.state.toolLevel === 0) {
-        this.showToast(`✅ Part 1 Clear! Now grab the Small Spoon under the Bed (Left)!`, '#4ade80', 5.0);
+        this.showToast(`✅ Part 1 Clear! Now grab ${tools[1].name} on the Left!`, '#4ade80', 5.0);
       } else if (clue && clue.chapter > 1 && this.state.toolLevel < clue.chapter) {
-        const nextTool = TOOLS[clue.chapter];
+        const nextTool = tools[clue.chapter];
         this.showToast(
           `✅ Part ${clue.chapter} Clear! Go to TOOL DESK (Right) for FREE ${nextTool.name}!`,
           '#4ade80',
@@ -1839,22 +2162,24 @@ export class EscapeWorld3D {
         this.state.hasFlightPass = true;
         this.safeDoor.rotation.y = -1.6;
         this.refreshTunnelVisuals();
-        this.showToast(`✈️ WALL SAFE OPENED! Got CHENGDU PLANE PASS!`, '#4ade80', 5.2);
+        this.showToast(`✈️ WALL SAFE OPENED! Got ${unit.passName.toUpperCase()}!`, '#4ade80', 5.2);
         this.showDialogue(
-          '✈️ Chengdu Plane Pass Ready!',
-          this.state.tunnelPercent >= 100
-            ? 'Tunnel is 100%! Open the Panda Rug [R] & click the green portal to fly to Chengdu!'
-            : 'Plane Pass is in your pocket! Now get the Small Spoon under the Bed & dig to 100%!',
+          `✈️ ${unit.passName} Ready!`,
+          isConsole
+            ? 'Go back to the glowing Landmark Console in Room 1 to launch your World Flight!'
+            : this.state.tunnelPercent >= 100
+              ? 'Tunnel is 100%! Open the Panda Rug [R] & click the green portal to fly to Chengdu!'
+              : 'Plane Pass is in your pocket! Now grab your tool & dig to 100%!',
           '#4ade80',
           6.0
         );
       }
     } else if (rewardType === 'tool_boost') {
-      if (this.state.toolLevel >= 1 && this.state.toolLevel < TOOLS.length - 1) {
+      if (this.state.toolLevel >= 1 && this.state.toolLevel < tools.length - 1) {
         this.state.toolLevel += 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
-        this.showToast(`⛏️ FREE UPGRADE! Unlocked ${TOOLS[this.state.toolLevel].name}!`, '#fde047', 4.2);
+        this.showToast(`🛠️ FREE UPGRADE! Unlocked ${tools[this.state.toolLevel].name}!`, '#fde047', 4.2);
       }
     } else if (rewardType === 'escape_guard') {
       this.guardBustedCooldown = 8;
@@ -1864,19 +2189,27 @@ export class EscapeWorld3D {
       this.guardSpokeThisPass = false;
       this.guardGroup.position.x = -9;
       this.state.guardStatus = 'safe';
-      this.state.rugOpen = false;
+      if (!isConsole) this.state.rugOpen = false;
+      this.state.toolStowed = true;
+      this.refreshToolViewmodel();
       this.refreshTunnelVisuals();
-      this.showToast(`😎 "${wordEn}" -> Guard walked away! You are safe!`, '#34d399', 4.5);
+      this.showToast(`😎 "${wordEn}" -> Patrol moved away! You are safe!`, '#34d399', 4.5);
     } else if (rewardType === 'distract_guard') {
       this.guardDistractTimer = 14;
       this.guardStopTimer = 0;
       this.guardGraceTimer = 0;
-      this.showToast('📢 Partner called the Guard away (+14s safe)!', '#fbbf24', 4.5);
+      this.showToast('📢 Partner distracted the Patrol (+14s safe)!', '#fbbf24', 4.5);
     } else if (rewardType === 'final_escape') {
       this.cancelPendingEscapeTimer();
       this.escapeAnimTimer = 1.25;
       sfx.playUpgrade();
-      this.showToast('🕳️ Crawling out of the tunnel... Boarding the Chengdu Plane! ✈️', '#fde047', 3.0);
+      this.showToast(
+        isConsole
+          ? `🌍 Landmark Restored! Boarding ${unit.destinationName} Flight! ✈️`
+          : '🕳️ Crawling out of the tunnel... Boarding the Chengdu Plane! ✈️',
+        '#fde047',
+        3.0
+      );
       this.escapeVictoryTimeout = window.setTimeout(() => {
         this.escapeVictoryTimeout = null;
         if (this.destroyed) return;
@@ -1930,6 +2263,17 @@ export class EscapeWorld3D {
     }
 
     this.traderMesh.position.y = Math.sin(performance.now() * 0.003) * 0.04;
+    if (this.state.mode === 'console') {
+      const spinMult = 0.55 + (this.state.tunnelPercent / 100) * 2.4;
+      this.consoleSpinners.forEach((obj, idx) => {
+        obj.rotation.y += dt * (idx % 2 === 0 ? 1 : -1.25) * spinMult;
+        if (this.state.levelId === 3) obj.rotation.z += dt * (idx % 2 === 0 ? 1.1 : -1.4) * spinMult;
+      });
+      const rise = 0.72 + (this.state.tunnelPercent / 100) * 0.42;
+      for (const pil of this.consolePillars) {
+        pil.position.y = rise;
+      }
+    }
     this.updateGoalBeacon();
 
     if (this.state.screen === 'playing') {
@@ -1999,9 +2343,12 @@ export class EscapeWorld3D {
       const maxZ = room2Open ? 6.12 : 2.52;
       this.playerPos.z = Math.max(-2.12, Math.min(maxZ, this.playerPos.z + dz));
 
-      // Smooth circle-vs-AABB obstacle resolution for Bed, Desk & Room B props
+      // Smooth circle-vs-AABB obstacle resolution for Bed, Desk, Console & Room B props
       for (const box of OBSTACLE_BOXES) {
         resolveCircleAABB(this.playerPos, 0.34, box);
+      }
+      if (this.state.mode === 'console') {
+        resolveCircleAABB(this.playerPos, 0.34, CONSOLE_BOX);
       }
       if (room2Open) {
         for (const box of PARTITION_BOXES) {
@@ -2029,12 +2376,12 @@ export class EscapeWorld3D {
     this.rugGroup.scale.z = 1 - this.rugOpenLerp * 0.78;
     this.rugGroup.position.y = 0.025 + this.rugOpenLerp * 0.09;
 
-    // Smoothly slide Room 2 Security Door open once tunnel hits 50%!
+    // Smoothly slide Room 2 Security Door open once progress hits 50%!
     const doorOpenTarget = this.state.tunnelPercent >= 50 ? 1 : 0;
     this.room2DoorOpenLerp += (doorOpenTarget - this.room2DoorOpenLerp) * Math.min(1, dt * 3.5);
     this.room2Door.position.x = -this.room2DoorOpenLerp * 1.68;
     if (doorOpenTarget === 1 && !this.room2DoorSignUnlocked) {
-      this.refreshRoom2DoorSign(this.state.levelId, true);
+      this.refreshRoom2DoorSign(this.state.unitId, this.state.levelId, true);
     }
   }
 
@@ -2076,7 +2423,8 @@ export class EscapeWorld3D {
       this.state.guardDistance = 0;
 
       const inRoomA = this.playerPos.z < 3.1;
-      const caught = this.state.rugOpen || (inRoomA && this.state.toolLevel > 0 && !this.state.toolStowed);
+      const rugExposed = this.state.mode === 'tunnel' && this.state.rugOpen;
+      const caught = rugExposed || (inRoomA && this.state.toolLevel > 0 && !this.state.toolStowed);
       if (caught && this.guardGraceTimer <= 0 && this.guardBustedCooldown <= 0) {
         this.state.guardStatus = 'alert';
         this.guardBustedCooldown = 5;
@@ -2090,10 +2438,11 @@ export class EscapeWorld3D {
         this.guardRewardedPass = true;
         this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 10);
         sfx.playCoin();
-        const line = GUARD_LEAVE_LINES[this.guardPassCount % GUARD_LEAVE_LINES.length];
-        this.showDialogue('🤖 Guard Robot', `“${line.text}”`, '#34d399', 4.8);
+        const unit = getUnitDef(this.state.unitId);
+        const line = unit.guardLeaveLines[this.guardPassCount % unit.guardLeaveLines.length];
+        this.showDialogue(unit.guardName, `“${line.text}”`, '#34d399', 4.8);
         speech.speakAmbient(line.speak, 0.84, 1000);
-        this.showToast('👀 Nice hiding! Guard passed (+10 Energy ⚡)', '#34d399', 3.6);
+        this.showToast('👀 Nice hiding! Patrol passed (+10 Energy ⚡)', '#34d399', 3.6);
       }
       return;
     }
@@ -2115,8 +2464,9 @@ export class EscapeWorld3D {
 
       if (distToCenter < 6.2 && !this.guardSpokeThisPass && !this.guardRewardedPass) {
         this.guardSpokeThisPass = true;
-        const line = GUARD_APPROACH_LINES[this.guardPassCount % GUARD_APPROACH_LINES.length];
-        this.showDialogue('🤖 Guard Robot (Coming!)', `“${line.text}”`, '#fbbf24', 5.2);
+        const unit = getUnitDef(this.state.unitId);
+        const line = unit.guardApproachLines[this.guardPassCount % unit.guardApproachLines.length];
+        this.showDialogue(`${unit.guardName} (Coming!)`, `“${line.text}”`, '#fbbf24', 5.2);
         speech.speakAmbient(line.speak, 0.84, 900);
       }
 
@@ -2196,10 +2546,10 @@ export class EscapeWorld3D {
       picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
     }
 
-    // Proximity convenience: if standing right next to the open tunnel and nothing else is targeted, allow easy dig/escape!
-    if (!picked && this.state.rugOpen) {
+    // Proximity convenience: if standing right next to the open tunnel / landmark console and nothing else is targeted!
+    if (!picked && (this.state.mode === 'console' || this.state.rugOpen)) {
       const distToHole = Math.hypot(this.playerPos.x - 0, this.playerPos.z - -0.15);
-      if (distToHole < 1.85) {
+      if (distToHole < 1.95) {
         const tunnelItem = this.interactables.find((i) => i.id === 'tunnel');
         const prompt = tunnelItem?.getPrompt();
         if (tunnelItem && prompt) {
@@ -2251,7 +2601,7 @@ export class EscapeWorld3D {
     };
 
     const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
-    const currentChapterClue = getLevelClues(st.levelId)[curLayer];
+    const currentChapterClue = getLevelClues(st.unitId, st.levelId)[curLayer];
     const needChapterClue =
       st.tunnelPercent < 100 && !st.verifiedClues.includes(currentChapterClue.id);
     const needToolUpgrade =
@@ -2282,11 +2632,11 @@ export class EscapeWorld3D {
       }
       this.goalBeaconMat.color.set('#fde047');
     } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
-      this.goalBeacon.position.set(0, 1.32 + bob, -0.15);
+      this.goalBeacon.position.set(0, st.mode === 'console' ? 2.15 + bob : 1.32 + bob, -0.15);
       this.goalBeaconMat.color.set('#4ade80');
     } else {
-      this.goalBeacon.position.set(0, 0.95 + bob, -0.15);
-      this.goalBeaconMat.color.set(st.rugOpen ? '#fde047' : '#38bdf8');
+      this.goalBeacon.position.set(0, st.mode === 'console' ? 2.05 + bob : 0.95 + bob, -0.15);
+      this.goalBeaconMat.color.set(st.mode === 'console' || st.rugOpen ? '#fde047' : '#38bdf8');
     }
   }
 

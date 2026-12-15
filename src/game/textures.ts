@@ -496,7 +496,11 @@ export function createBambooFloorTexture(): THREE.CanvasTexture {
   );
 }
 
-export function createRoom2DoorSignTexture(roomName: string, unlocked: boolean): THREE.CanvasTexture {
+export function createRoom2DoorSignTexture(
+  roomName: string,
+  unlocked: boolean,
+  unlockHint = 'Dig Tunnel to 50% to Open Door!'
+): THREE.CanvasTexture {
   return makeCanvasTexture(512, 128, (ctx, w, h) => {
     ctx.fillStyle = unlocked ? '#064e3b' : '#1e293b';
     ctx.fillRect(0, 0, w, h);
@@ -511,6 +515,227 @@ export function createRoom2DoorSignTexture(roomName: string, unlocked: boolean):
 
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.fillText(unlocked ? 'Walk Inside for Part 3, Part 4 & Safe!' : 'Dig Tunnel to 50% to Open Door!', w / 2, 98);
+    ctx.fillText(unlocked ? 'Walk Inside for Part 3, Part 4 & Safe!' : unlockHint, w / 2, 98);
   });
+}
+
+// ==================== UNIT 6 · LEVEL 1: WORLD MAP OBSERVATORY ====================
+export function createObservatoryWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0f1b3d');
+      g.addColorStop(1, '#1e2b58');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Brass architectural ribs
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.lineWidth = 5;
+      for (let x = 0; x <= w; x += 128) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      // Subtle starry constellation dots & golden latitude arcs
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.55)';
+      for (let i = 0; i < 65; i++) {
+        const sx = ((i * 73) % (w - 16)) + 8;
+        const sy = ((i * 119) % (h - 90)) + 10;
+        ctx.beginPath();
+        ctx.arc(sx, sy, (i % 3) + 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w / 2, h * 0.45, 160, 0, Math.PI * 2);
+      ctx.stroke();
+      // Lower wooden dado panel
+      ctx.fillStyle = '#241a35';
+      ctx.fillRect(0, h - 84, w, 84);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(0, h - 88, w, 6);
+    },
+    2,
+    1
+  );
+}
+
+export function createObservatoryFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#172554';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= w; i += 128) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 180, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 6 · LEVEL 2: PARIS SALON & EIFFEL RADIO ====================
+export function createParisWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#f1e4cf';
+      ctx.fillRect(0, 0, w, h);
+      // Classic Parisian Haussmann decorative wall frames
+      ctx.strokeStyle = '#c9a66b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(26, 26, 206, 320);
+      ctx.strokeRect(280, 26, 206, 320);
+      ctx.strokeStyle = 'rgba(180, 83, 9, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(38, 38, 182, 296);
+      ctx.strokeRect(292, 38, 182, 296);
+      // Deep navy-gold trim skirting
+      ctx.fillStyle = '#1e3a5f';
+      ctx.fillRect(0, h - 92, w, 92);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(0, h - 98, w, 7);
+    },
+    2,
+    1
+  );
+}
+
+export function createParisFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#7c4d2b';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        for (let x = 0; x < w; x += 64) {
+          ctx.fillStyle = (x + y) % 128 === 0 ? '#8c5832' : '#6f4324';
+          ctx.fillRect(x + 2, y + 2, 60, 60);
+        }
+      }
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 6 · LEVEL 3: LONDON BIG BEN CLOCK TOWER ====================
+export function createBigBenWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#6b533b';
+      ctx.fillRect(0, 0, w, h);
+      // Gothic limestone tower masonry blocks
+      for (let row = 0; row < 8; row++) {
+        const y = row * 64;
+        const offset = (row % 2) * 64;
+        for (let col = -1; col < 5; col++) {
+          const x = col * 128 + offset;
+          ctx.fillStyle = (row + col) % 2 === 0 ? '#7c6246' : '#695138';
+          ctx.fillRect(x + 3, y + 3, 122, 58);
+        }
+      }
+      // Gothic brass arch trim along top
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(0, 0, w, 16);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, 16, w, 4);
+    },
+    2,
+    1
+  );
+}
+
+export function createBigBenFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 128) {
+        for (let x = 0; x < w; x += 128) {
+          ctx.fillStyle = (x + y) % 256 === 0 ? '#3f4f63' : '#2c3847';
+          ctx.fillRect(x + 3, y + 3, 122, 122);
+        }
+      }
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(12, 12, w - 24, h - 24);
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 6 · LEVEL 4: UNITED NATIONS WORLD HALL ====================
+export function createUNHallWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0ea5e9');
+      g.addColorStop(0.55, '#0369a1');
+      g.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Sleek vertical UN assembly acoustic slats
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      for (let x = 0; x < w; x += 24) {
+        ctx.fillRect(x, 0, 8, h - 74);
+      }
+      // Golden diplomatic horizontal accent
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, h - 78, w, 8);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, h - 70, w, 70);
+    },
+    2,
+    1
+  );
+}
+
+export function createUNHallFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 128) {
+        for (let x = 0; x < w; x += 128) {
+          ctx.fillStyle = (x + y) % 256 === 0 ? '#e2e8f0' : '#cbd5e1';
+          ctx.fillRect(x + 2, y + 2, 124, 124);
+        }
+      }
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+    },
+    4,
+    4
+  );
 }

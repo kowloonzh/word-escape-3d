@@ -1,79 +1,47 @@
 // Beijing Edition Grade 5 Book 1 (2025/2026 Revised) · Unit 5: Travel Around China
 // 4 Playable Escape Levels aligned with Lesson 15, Lesson 16, Lesson 17, Lesson 18 official Word List!
 
-export type LevelId = 1 | 2 | 3 | 4;
+import type {
+  CurriculumUnitDef,
+  EscapeLevelDef,
+  FlightCutsceneDef,
+  LevelClueDef,
+  LevelId,
+  ToolDef,
+  UnitSentence,
+  UnitWord
+} from './types.js';
 
-export interface UnitWord {
-  id: string;
-  levelId: LevelId;
-  chapter: 1 | 2 | 3 | 4;
-  en: string;
-  zh: string;
-  spellTarget: string;
-  syllables: string;
-  phonetic: string;
-  emoji: string;
-  imageUrl: string;
-  lesson: string;
-  simpleClue: string;
-  exampleSentence: string;
-  exampleZh: string;
-  blankSentence: string;
-  blankAnswer: string;
-  distractors: [string, string];
-  usageTip: string;
-  /** Letter indices left blank in Stage 3 Half-Spell (gentle bridge to dictation!) */
-  partialMask: number[];
-  /** Letter positions after which to draw a syllable dot in spelling slots */
-  syllableBreaks?: number[];
-  audioUrl: string;
-  sentenceAudioUrl: string;
-}
+export type { EscapeLevelDef, LevelClueDef, LevelId, UnitSentence, UnitWord };
 
-export interface UnitSentence {
-  id: string;
-  levelId: LevelId;
-  lesson: string;
-  imageUrl: string;
-  emoji: string;
-  prompt: string;
-  zh: string;
-  fullSentence: string;
-  tokens: string[];
-  distractors: string[];
-  audioUrl: string;
-}
+export const UNIT5_TOOLS: ToolDef[] = [
+  { level: 0, name: 'Empty Hands', emoji: '🖐️', power: 0, energyCost: 0, desc: 'Find a Small Spoon under the Bed!', layerUnlock: 'None' },
+  { level: 1, name: 'Small Spoon', emoji: '🥄', power: 6, energyCost: 5, desc: 'Digs Soft Dirt (0%–25%)', layerUnlock: 'Layer 1 · Soft Dirt' },
+  { level: 2, name: 'Iron Shovel', emoji: '⛏️', power: 9, energyCost: 6, desc: 'Breaks the Clay Layer (25%–50%)!', layerUnlock: 'Layer 2 · Clay Layer' },
+  { level: 3, name: 'Golden Pickaxe', emoji: '🪓', power: 12, energyCost: 6, desc: 'Smashes Hard Rock (50%–75%)!', layerUnlock: 'Layer 3 · Hard Rock' },
+  { level: 4, name: 'Super Laser Drill', emoji: '⚡', power: 16, energyCost: 5, desc: 'Cuts the Plane Gate (75%–100%)!', layerUnlock: 'Layer 4 · Plane Gate' }
+];
 
-export interface LevelClueDef {
-  id: string;
-  chapter: 1 | 2 | 3 | 4;
-  unlockAtPercent: number;
-  lesson: string;
-  imageUrl: string;
-  wordIds: [string, string];
-  wordsLabel: string;
-  sentence: string;
-  sentenceZh: string;
-  sentenceAudioUrl: string;
-  accentColor: string;
-  tip: string;
-}
+const CHENGDU_FLIGHT: FlightCutsceneDef = {
+  flightCode: 'FLIGHT U5-CHENGDU',
+  fromLabel: '🕳️ Secret Tunnel',
+  toLabel: '🐼 Chengdu!',
+  windowImageUrl: '/art/scene-plane.jpg',
+  victoryImageUrl: '/art/scene-panda.jpg',
+  victoryTitle: 'WELCOME TO CHENGDU! 🐼',
+  takeoffBadge: '🛫 TAKING OFF TO CHENGDU!',
+  takeoffEn: '👨‍✈️ “Are we going there by plane? YES!”',
+  takeoffZh: '我们坐飞机去成都啦！',
+  takeoffSpeak: 'Are we going there by plane?',
+  cruiseBadge: '☁️ ABOVE THE CLOUDS · CHENGDU AHEAD!',
+  cruiseEn: '🐼 “We will see the pandas in Chengdu!”',
+  cruiseZh: '马上降落，我们将在成都看大熊猫！',
+  cruiseSpeak: 'We will see the pandas in Chengdu.',
+  landingText: 'Landing in Chengdu! 🐼',
+  victorySpeak: 'What a nice travel plan!'
+};
 
-export interface EscapeLevelDef {
-  id: LevelId;
-  lesson: string;
-  titleEn: string;
-  titleZh: string;
-  subtitle: string;
-  emoji: string;
-  imageUrl: string;
-  words: UnitWord[];
-  clues: LevelClueDef[];
-  safeSentence: UnitSentence;
-  finalSentence: UnitSentence;
-}
-
-export const UNIT5_WORDS: UnitWord[] = [
+const RAW_UNIT5_WORDS: Array<Omit<UnitWord, 'unitId'>> = [
   // ==================== LEVEL 1 · LESSON 15 (6 words) ====================
   {
     id: 'will',
@@ -707,7 +675,12 @@ export const UNIT5_WORDS: UnitWord[] = [
   }
 ];
 
-export const UNIT5_LEVELS: EscapeLevelDef[] = [
+export const UNIT5_WORDS: UnitWord[] = RAW_UNIT5_WORDS.map((w) => ({
+  ...w,
+  unitId: 'g5a_u5' as const
+}));
+
+const RAW_UNIT5_LEVELS: Array<Omit<EscapeLevelDef, 'unitId' | 'flight'>> = [
   {
     id: 1,
     lesson: 'Lesson 15',
@@ -1085,6 +1058,58 @@ export const UNIT5_LEVELS: EscapeLevelDef[] = [
     }
   }
 ];
+
+export const UNIT5_LEVELS: EscapeLevelDef[] = RAW_UNIT5_LEVELS.map((lv) => ({
+  ...lv,
+  unitId: 'g5a_u5' as const,
+  flight: CHENGDU_FLIGHT
+}));
+
+export const UNIT5_DEF: CurriculumUnitDef = {
+  id: 'g5a_u5',
+  gradeLabel: '北京版五上',
+  unitLabel: 'Unit 5',
+  shortTitleZh: 'Unit 5 · 畅游中国 (26词)',
+  titleEn: 'Travel Around China',
+  titleZh: '第五单元 · 畅游中国',
+  heroTitleHtml: 'ESCAPE TO<br />CHENGDU!',
+  heroSub:
+    'Read the 4 wall photo clues, lift the panda rug, dig a secret tunnel, hide from the Guard Robot, and fly by plane to Chengdu!',
+  badgeText: 'GRADE 5 · UNIT 5 CHENGDU',
+  emoji: '🐼',
+  mode: 'tunnel',
+  destinationName: 'Chengdu',
+  passName: 'Plane Pass',
+  tools: UNIT5_TOOLS,
+  layerNames: ['Layer 1 · Soft Dirt', 'Layer 2 · Clay Layer', 'Layer 3 · Hard Rock', 'Layer 4 · Plane Gate'],
+  guardName: '🤖 Guard Robot',
+  guardApproachLines: [
+    {
+      text: 'Who is going THERE? No TRIP for you!',
+      speak: 'Who is going there? No trip for you!'
+    },
+    {
+      text: 'Check this room! Is there a secret TRAVEL PLAN?',
+      speak: 'Is there a secret travel plan?'
+    },
+    {
+      text: 'No PLANE and no PANDA trip today!',
+      speak: 'No plane and no panda trip today!'
+    }
+  ],
+  guardLeaveLines: [
+    {
+      text: 'All quiet. No PLANE, no PANDA here.',
+      speak: 'All quiet. No plane, no panda here.'
+    },
+    {
+      text: 'Hmm... no TRAVEL PLAN in this room.',
+      speak: 'No travel plan in this room.'
+    }
+  ],
+  words: UNIT5_WORDS,
+  levels: UNIT5_LEVELS
+};
 
 export function getLevelDef(levelId: LevelId): EscapeLevelDef {
   return UNIT5_LEVELS.find((l) => l.id === levelId) || UNIT5_LEVELS[0];

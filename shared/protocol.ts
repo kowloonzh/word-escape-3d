@@ -39,6 +39,9 @@ export interface WordChallengePayload {
   typedLetters?: string[];
   /** Stage 3 Half-Spell: pre-filled letters (string) vs missing slots (null) */
   prefilledSlots?: (string | null)[];
+  /** Optional non-spelled prefix/suffix for multi-word proper nouns (e.g. "River " / ", D. C.") */
+  spellPrefix?: string;
+  spellSuffix?: string;
   syllableBreaks?: number[];
   selectedIndices?: number[];
   targetLength?: number;
