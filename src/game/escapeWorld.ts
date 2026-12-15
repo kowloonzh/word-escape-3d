@@ -375,6 +375,10 @@ export class EscapeWorld3D {
   private rugOpenLerp = 0;
   private holeMesh!: THREE.Mesh;
   private holeRimMesh!: THREE.Mesh;
+  private holeHitCylinder!: THREE.Mesh;
+  private exitBeamGroup = new THREE.Group();
+  private goalBeacon = new THREE.Group();
+  private goalBeaconMat!: THREE.MeshBasicMaterial;
   private ladderGroup = new THREE.Group();
   private dirtMound!: THREE.Mesh;
   private safeDoor!: THREE.Mesh;
@@ -696,7 +700,7 @@ export class EscapeWorld3D {
       outline: bedOutline,
       getPrompt: () =>
         this.state.toolLevel === 0
-          ? '🛏️ [F / Click] Grab Starter Spoon under the Bed!'
+          ? '🛏️ [F / Click] Grab Small Spoon under the Bed!'
           : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)'
     });
 
@@ -722,6 +726,49 @@ export class EscapeWorld3D {
     this.holeRimMesh = holeBottom;
     this.holeRimMesh.visible = false;
 
+    // Generous invisible cylinder hitbox so players don't need to stare straight at their feet to dig/escape
+    this.holeHitCylinder = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 0.85, 14),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    this.holeHitCylinder.position.y = 0.42;
+    this.holeHitCylinder.visible = false;
+    holeGroup.add(this.holeHitCylinder);
+
+    // Glowing emerald-gold EXIT portal beam when tunnel reaches 100% & Plane Pass is ready!
+    const exitRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.76, 0.96, 28),
+      new THREE.MeshBasicMaterial({ color: '#4ade80', side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+    );
+    exitRing.rotation.x = -Math.PI / 2;
+    exitRing.position.y = 0.03;
+    const exitCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.82, 2.2, 20, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#22c55e',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false
+      })
+    );
+    exitCol.position.y = 1.1;
+    this.exitBeamGroup.add(exitRing, exitCol);
+    this.exitBeamGroup.visible = false;
+    holeGroup.add(this.exitBeamGroup);
+
+    // Floating 3D objective diamond beacon pointing at the next escape step!
+    this.goalBeaconMat = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.92 });
+    const beaconDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), this.goalBeaconMat);
+    const beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.2, 0.26, 20),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    );
+    beaconRing.rotation.x = Math.PI / 2;
+    beaconRing.position.y = -0.22;
+    this.goalBeacon.add(beaconDiamond, beaconRing);
+    this.scene.add(this.goalBeacon);
+
     this.dirtMound = new THREE.Mesh(
       new THREE.ConeGeometry(0.55, 0.34, 14),
       new THREE.MeshStandardMaterial({ color: '#6b4423', roughness: 0.95 })
@@ -743,16 +790,16 @@ export class EscapeWorld3D {
 
     this.interactables.push({
       id: 'tunnel',
-      hitMeshes: [this.holeRimMesh, this.holeMesh],
+      hitMeshes: [this.holeRimMesh, this.holeMesh, this.holeHitCylinder],
       outline: holeOutline,
       getPrompt: () => {
         if (!this.state.rugOpen) return null;
         if (this.state.tunnelPercent >= 100) {
           return this.state.hasFlightPass
-            ? '✈️ [F / Click] CRAWL OUT & FLY TO CHENGDU!'
-            : '🎫 Tunnel 100%! Buy the Flight Pass at the Trade Desk!';
+            ? '🚀 [F / Click] CRAWL OUT & FLY TO CHENGDU!'
+            : '✈️ Tunnel 100%! Look RIGHT at Trade Desk to buy Plane Pass (60 🪙)!';
         }
-        if (this.state.toolLevel === 0) return '⚠️ Get the Small Spoon under the Bed first!';
+        if (this.state.toolLevel === 0) return '⚠️ Look LEFT at the Bed to get Small Spoon first!';
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
         return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${TUNNEL_CHAPTERS[layer].layerName})`;
       }
@@ -1270,7 +1317,9 @@ export class EscapeWorld3D {
     const hasHole = this.state.rugOpen && pct > 0;
     this.holeMesh.visible = hasHole;
     this.holeRimMesh.visible = this.state.rugOpen;
+    this.holeHitCylinder.visible = this.state.rugOpen;
     this.ladderGroup.visible = hasHole && pct >= 35;
+    this.exitBeamGroup.visible = this.state.rugOpen && pct >= 100 && this.state.hasFlightPass;
 
     const moundScale = Math.min(1.2, (pct / 100) * 1.15);
     this.dirtMound.scale.set(moundScale, moundScale, moundScale);
@@ -1597,6 +1646,7 @@ export class EscapeWorld3D {
     if (this.state.hasFlightPass || this.state.coins < 60) return false;
     this.state.coins -= 60;
     this.state.hasFlightPass = true;
+    this.refreshTunnelVisuals();
     sfx.playUpgrade();
     this.showToast('✈️ Got CHENGDU PLANE PASS! Dig to 100% and fly there!', '#34d399', 5.0);
     this.showDialogue(
@@ -1727,6 +1777,7 @@ export class EscapeWorld3D {
     }
 
     this.traderMesh.position.y = Math.sin(performance.now() * 0.003) * 0.04;
+    this.updateGoalBeacon();
 
     if (this.state.screen === 'playing') {
       this.updateMovement(dt);
@@ -1971,6 +2022,41 @@ export class EscapeWorld3D {
       this.state.interactTarget = bestId;
       this.state.interactPrompt = bestPrompt;
       this.emitState();
+    }
+  }
+
+  private updateGoalBeacon(): void {
+    const t = performance.now() * 0.003;
+    const bob = Math.sin(t) * 0.1;
+    this.goalBeacon.rotation.y = t * 0.9;
+
+    const st = this.state;
+    if (st.screen !== 'playing' && st.screen !== 'shop' && st.screen !== 'clue') {
+      this.goalBeacon.visible = false;
+      return;
+    }
+    this.goalBeacon.visible = true;
+
+    if (st.toolLevel === 0) {
+      // Step 1: Bed on left
+      this.goalBeacon.position.set(-2.05, 1.48 + bob, 0.65);
+      this.goalBeaconMat.color.set('#fde047');
+    } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
+      // Step 3: Buy Plane Pass at Trade Desk on right
+      this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
+      this.goalBeaconMat.color.set('#fb923c');
+    } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
+      // Step 4: Escape out the glowing green tunnel!
+      this.goalBeacon.position.set(0, 1.32 + bob, -0.15);
+      this.goalBeaconMat.color.set('#4ade80');
+    } else if (st.bag.length >= st.bagMax) {
+      // Bag full: Sell at Trade Desk on right
+      this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
+      this.goalBeaconMat.color.set('#fbbf24');
+    } else {
+      // Step 2: Panda Rug / Tunnel hole in center floor
+      this.goalBeacon.position.set(0, 0.95 + bob, -0.15);
+      this.goalBeaconMat.color.set(st.rugOpen ? '#fde047' : '#38bdf8');
     }
   }
 

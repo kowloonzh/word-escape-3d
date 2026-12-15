@@ -45,6 +45,12 @@ const toastBanner = document.getElementById('toast-banner')!;
 const dialogueBanner = document.getElementById('dialogue-banner')!;
 const dialogueSpeaker = document.getElementById('dialogue-speaker')!;
 const dialogueText = document.getElementById('dialogue-text')!;
+const goalCard = document.getElementById('goal-card')!;
+const goalNow = document.getElementById('goal-now')!;
+const gStep1 = document.getElementById('gstep-1')!;
+const gStep2 = document.getElementById('gstep-2')!;
+const gStep3 = document.getElementById('gstep-3')!;
+const gStep4 = document.getElementById('gstep-4')!;
 
 // Wall Clue Modal elements
 const clueLessonBadge = document.getElementById('clue-lesson-badge')!;
@@ -394,6 +400,41 @@ function renderHud(st: EscapeState): void {
     dialogueSpeaker.textContent = st.dialogueSpeaker;
     dialogueText.textContent = st.dialogueText;
     dialogueBanner.style.borderColor = st.dialogueAccent;
+  }
+
+  // Always-visible 4-step Escape Roadmap & exact next action
+  const s1Done = st.toolLevel > 0;
+  const s2Done = st.tunnelPercent >= 100;
+  const s3Done = st.hasFlightPass;
+  const readyExit = s1Done && s2Done && s3Done;
+
+  gStep1.className = s1Done ? 'gstep done' : 'gstep active';
+  gStep1.textContent = s1Done ? '✓ 1. Spoon' : '1. Spoon';
+  gStep2.className = s2Done ? 'gstep done' : s1Done ? 'gstep active' : 'gstep';
+  gStep2.textContent = s2Done ? '✓ 2. Dig 100%' : `2. Dig ${Math.floor(st.tunnelPercent)}%`;
+  gStep3.className = s3Done ? 'gstep done' : s2Done ? 'gstep active' : 'gstep';
+  gStep3.textContent = s3Done ? '✓ 3. Plane Pass' : '3. Plane Pass';
+  gStep4.className = readyExit ? 'gstep active' : 'gstep';
+  gStep4.textContent = '4. Fly Out!';
+  goalCard.classList.toggle('ready-exit', readyExit);
+
+  if (!s1Done) {
+    goalNow.textContent = '👉 Look LEFT at the Bed → Press [F] to get Small Spoon!';
+  } else if (readyExit) {
+    goalNow.textContent = st.rugOpen
+      ? '🚀 Look at the glowing GREEN tunnel → Press [F] to FLY TO CHENGDU!'
+      : '🧶 Press [R] to open the Panda Rug, then press [F] on the tunnel to ESCAPE!';
+  } else if (s2Done && !s3Done) {
+    goalNow.textContent =
+      st.coins >= 60
+        ? '✈️ Look RIGHT at Trade Desk → Press [F] & buy Chengdu Plane Pass (60 🪙)!'
+        : `🪙 Need 60 Coins for Plane Pass (${st.coins}/60): Sell at Desk (RIGHT) or click "+ FREE"!`;
+  } else if (st.bag.length >= st.bagMax) {
+    goalNow.textContent = '🎒 Bag FULL! Look RIGHT at Trade Desk → Press [F] to sell items!';
+  } else if (!st.rugOpen) {
+    goalNow.textContent = '🧶 Walk to the Panda Rug on the floor → Press [R] to lift it!';
+  } else {
+    goalNow.textContent = `⛏️ Aim at the open hole → Click / [F] to DIG! (${Math.floor(st.tunnelPercent)}% / 100%)`;
   }
 }
 
@@ -747,8 +788,12 @@ document.getElementById('btn-free-bag')!.addEventListener('click', () => {
   openWordBoost('bag', '🎒 +5 FREE BACKPACK SLOTS!');
 });
 btnBuyPass.addEventListener('click', () => {
-  world?.buyFlightPass();
+  const bought = world?.buyFlightPass();
   renderShop();
+  if (bought && world && world.state.tunnelPercent >= 100) {
+    closeShopModal(true);
+    world.showToast('🚀 Plane Pass READY! Open Rug [R] & press [F] on the green tunnel to ESCAPE!', '#4ade80', 6.0);
+  }
 });
 
 // Guard Busted Controls
