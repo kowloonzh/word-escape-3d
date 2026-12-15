@@ -333,7 +333,7 @@ async function main() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log('\n================================================');
-    console.log('  ESCAPE TO CHENGDU · 3D First-Person Escape');
+    console.log('  WORD ESCAPE 3D · 小学英语 3D 单词密室大冒险');
     console.log(`  PC / Mac Screen : http://localhost:${PORT}`);
     console.log(`  LAN / TV Screen : http://${lanIp}:${PORT}`);
     if (tailscaleIp) {

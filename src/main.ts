@@ -526,7 +526,7 @@ try {
     }
   });
 } catch (err) {
-  console.error('[EscapeToChengdu] WebGL initialization failed:', err);
+  console.error('[WordEscape3D] WebGL initialization failed:', err);
   world = null;
   btnStart.disabled = true;
   btnStart.textContent = '⚠️ WEBGL 3D UNAVAILABLE';

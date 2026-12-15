@@ -1,20 +1,23 @@
-# ESCAPE TO CHENGDU! (3D First-Person Escape & Unit 5 English Adventure)
+# WORD ESCAPE 3D · 小学英语 3D 单词密室大冒险
 
-A 3D First-Person Escape & Digging Simulator built with **Three.js** for Beijing Edition Grade 5 English (Book 1, Unit 5: *Travel Around China*).
+一款面向小学英语教材（当前对齐 **2025/2026 新版北京版五年级上册**，架构支持持续扩展至整个小学 3–6 年级全单元）的 **3D 第一人称密室逃脱 + 渐进式英语默写学习游戏**。
 
-**Zero real ads!** Every classic mobile-game "Watch Ad for Free Boost" button (Refill Energy, Free Coins, Upgrade Shovel/Laser Drill, Expand Backpack, Slip Past Guard) is replaced by a calm, focused **4-Stage Progressive English Learning Engine** with custom illustrated Unit 5 scene cards:
+## 核心特色
 
-1. **Stage 1 · First Meet**: 3s illustrated scene card + syllable breakdown + audio → Listen & Match.
-2. **Stage 2 · Usage Scene**: Fill in the missing word inside a real Unit 5 textbook sentence.
-3. **Stage 3 · Active Spelling**: Listen + scene clue → type `A–Z` or tap the 10-letter spy keypad.
-4. **Stage 4 · Master & Speak**: Optional microphone pronunciation check (`SpeechRecognition`) or full sentence assembly.
+- **0 广告 · 广告位全部变成英语学习**：需要补充能量、免费升级工具、或被巡逻发现需要复活时，自动弹出渐进式英语挑战，过关即可免费继续。
+- **4 阶渐进默写（慢慢叠加，不知不觉掌握）**：
+  - `Lv.1 初见听辨`（离线神经网络美音 + 中英文释义 + 音节切分）
+  - `Lv.2 语境选词`（真实课文场景句填空）
+  - `Lv.3 补缺字母`（Half-Spell 仅空 2 个关键字母，中文提示渐隐）
+  - `Lv.4 独立全拼 / 整句运用`（音节辅助独立默写 + 保险箱/登机整句拼装；多词专有名词支持前后缀防挫败拼写）
+- **跨单元温故知新**：支持开启跨单元复习开关，学新单元时自动穿插巩固前面单元的薄弱词。
+- **双房间连通 3D 密室 + 多样化玩法**：
+  - **Unit 5《Travel Around China》（26 词 · Lesson 15–18）**：4 套不同主题双房间密室（经典牢房 / 午夜机场候机厅 / 古蜀博物馆 / 熊猫竹林木屋）+ 掀地毯挖地道 + 乘飞机飞往成都演出。
+  - **Unit 6《Our World》（37 词 · Lesson 19–22）**：4 套世界地标双房间密室（环球地理天文馆 / 巴黎左岸书房 / 伦敦大本钟塔楼 / 联合国圆桌大厅）+ 4 座专属动态 3D 地标修复台 + 环球飞行航线演出。
+- **全离线神经网络英语语音**：内置 100+ 条 `en-US-JennyNeural` / `en-US-GuyNeural` MP3 音频，支持 HTTP `206` Range 流式播放（兼容 PC / Mac / iOS / Android）。
+- **护眼与双人扩展**：单关约 5–10 分钟，通关内置 20 秒远眺护眼倒计时；右上角可选扫码连接手机（支持局域网 & Tailscale）开启 2P 协防模式。
 
-## Gameplay Features
-- **First-Person 3D Prison Cell & Guard Corridor**: Walk, look around, grab tools from under the bed, roll up the Panda Rug, dig through 4 geological tunnel layers with a **Sweet-Spot Critical Dig Bar**, crack the wall safe, trade dug treasures with your cellmate, upgrade from **Metal Spoon → Iron Shovel → Golden Pickaxe → Cyber Laser Drill**, and fly to Chengdu!
-- **Real Stealth Tension**: A 3D Patrol Guard Robot walks outside the iron bars with a sweeping flashlight cone and spatial footsteps — close the rug (`R`) and hide your tool (`H`) before he looks!
-- **1P & 2P Co-op Phone Controllers**: Scan the on-screen QR code on the same Wi-Fi. Phone #1 walks & digs; Phone #2 acts as an *A Way Out*-style **Guard Lookout Partner** with live radar and Word-Boost support!
-
-## Run on macOS / Linux (Node.js 20+)
+## 快速运行（macOS / Linux / Windows）
 
 ```bash
 npm install
@@ -22,5 +25,10 @@ npm run build
 npm run start
 ```
 
-- Open `http://localhost:3001` on Mac/PC (or cast to TV and click **⛶ Full Screen**).
-- Scan the QR code with 1 or 2 phones on the same Wi-Fi.
+启动后在浏览器打开 `http://localhost:3001` 即可畅玩。
+
+## 扩展新单元（小学全年级架构）
+
+1. 在 `src/data/` 下新增单元词库与关卡文件（参考 `src/data/unit5.ts` 与 `src/data/unit6.ts`）。
+2. 在 `src/data/curriculum.ts` 的 `ALL_UNITS` 中注册该单元。
+3. 为新单元补充 3D 场景材质（`src/game/textures.ts`）、主题配置（`src/game/escapeWorld.ts`）与语音/插画资源（`public/audio/`、`public/art/`），首页切换栏、生词本与进度统计将自动生效。

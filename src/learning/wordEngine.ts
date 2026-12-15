@@ -25,8 +25,9 @@ export interface WordProgress {
   lastSeenAt: number;
 }
 
-const STORAGE_KEY = 'escape_to_chengdu_learning_v1';
-const CROSS_REVIEW_KEY = 'escape_chengdu_cross_review_v1';
+const STORAGE_KEY = 'word_escape_3d_learning_v1';
+const LEGACY_STORAGE_KEY = 'escape_to_chengdu_learning_v1';
+const CROSS_REVIEW_KEY = 'word_escape_3d_cross_review_v1';
 const VALID_WORD_IDS = new Set(ALL_WORDS.map((w) => w.id));
 
 function shuffle<T>(arr: T[]): T[] {
@@ -391,7 +392,7 @@ export class ProgressiveWordEngine {
     this.progress = {};
     if (typeof window === 'undefined') return;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return;
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
