@@ -327,3 +327,190 @@ export function createWallCluePosterTexture(
 
   return tex;
 }
+
+// ==================== LEVEL 2: MIDNIGHT AIRPORT TERMINAL ====================
+export function createAirportWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#dbeafe');
+      grad.addColorStop(0.65, '#cbd5e1');
+      grad.addColorStop(1, '#334155');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Sleek aluminum architectural wall panels
+      ctx.strokeStyle = 'rgba(30, 58, 138, 0.22)';
+      ctx.lineWidth = 4;
+      for (let x = 0; x <= w; x += 128) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      // Aviation cyan-blue horizon trim stripe
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(0, h * 0.52, w, 18);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, h * 0.52 + 18, w, 6);
+    },
+    2,
+    1
+  );
+}
+
+export function createAirportFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, w, h);
+      const step = 128;
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          const alt = ((x + y) / step) % 2 === 0;
+          ctx.fillStyle = alt ? '#27364d' : '#1e2b3e';
+          ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+        }
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+    },
+    4,
+    4
+  );
+}
+
+// ==================== LEVEL 3: ANCIENT SHU HISTORY MUSEUM ====================
+export function createMuseumWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      // Rich warm vermilion & mahogany gallery wall with golden fretwork border
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#5c1f1a');
+      grad.addColorStop(0.7, '#451612');
+      grad.addColorStop(1, '#290d0a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Decorative recessed gallery frames
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(24, 32, w - 48, h - 120);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(40, 48, w - 80, h - 152);
+
+      // Lower dark wainscoting wood panel
+      ctx.fillStyle = '#2e160d';
+      ctx.fillRect(0, h - 72, w, 72);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(0, h - 76, w, 6);
+    },
+    2,
+    1
+  );
+}
+
+export function createMuseumFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#3b2112';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        ctx.fillStyle = y % 128 === 0 ? '#482917' : '#3d2213';
+        ctx.fillRect(0, y, w, 61);
+        ctx.fillStyle = 'rgba(20, 10, 4, 0.45)';
+        ctx.fillRect(0, y + 61, w, 3);
+      }
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.lineWidth = 3;
+      for (let x = 0; x < w; x += 128) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+    },
+    4,
+    4
+  );
+}
+
+// ==================== LEVEL 4: SUNNY PANDA BAMBOO CABIN ====================
+export function createBambooCabinWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      // Warm sunlit cedar log cabin + fresh green bamboo accents
+      ctx.fillStyle = '#9a6b3e';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 42) {
+        const g = ctx.createLinearGradient(0, y, 0, y + 42);
+        g.addColorStop(0, '#b07d4c');
+        g.addColorStop(0.5, '#99693d');
+        g.addColorStop(1, '#714a28');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, y, w, 40);
+      }
+      // Vertical green bamboo trim posts
+      for (const bx of [24, w - 42]) {
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(bx, 0, 18, h);
+        ctx.fillStyle = '#4ade80';
+        for (let ny = 48; ny < h; ny += 88) {
+          ctx.fillRect(bx - 2, ny, 22, 5);
+        }
+      }
+    },
+    2,
+    1
+  );
+}
+
+export function createBambooFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#8b5e34';
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 64) {
+        ctx.fillStyle = x % 128 === 0 ? '#9c6c3e' : '#855830';
+        ctx.fillRect(x, 0, 61, h);
+        ctx.fillStyle = 'rgba(40, 22, 8, 0.28)';
+        ctx.fillRect(x + 61, 0, 3, h);
+      }
+    },
+    4,
+    4
+  );
+}
+
+export function createRoom2DoorSignTexture(roomName: string, unlocked: boolean): THREE.CanvasTexture {
+  return makeCanvasTexture(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = unlocked ? '#064e3b' : '#1e293b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = unlocked ? '#4ade80' : '#fbbf24';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+
+    ctx.fillStyle = unlocked ? '#86efac' : '#fde047';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(unlocked ? `🔓 ${roomName} OPEN!` : `🔒 ${roomName}`, w / 2, 54);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText(unlocked ? 'Walk Inside for Part 3, Part 4 & Safe!' : 'Dig Tunnel to 50% to Open Door!', w / 2, 98);
+  });
+}

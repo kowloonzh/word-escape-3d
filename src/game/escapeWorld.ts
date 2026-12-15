@@ -4,10 +4,17 @@ import { getLevelDef, type LevelClueDef, type LevelId } from '../data/unit5.js';
 import { speech } from '../learning/wordEngine.js';
 import { sfx } from './sfx.js';
 import {
+  createAirportFloorTexture,
+  createAirportWallTexture,
+  createBambooCabinWallTexture,
+  createBambooFloorTexture,
   createChengduPosterTexture,
   createConcreteWallTexture,
   createFloorTexture,
+  createMuseumFloorTexture,
+  createMuseumWallTexture,
   createPandaRugTexture,
+  createRoom2DoorSignTexture,
   createTradeDeskSignTexture,
   createTunnelDirtTexture,
   createWallCluePosterTexture,
@@ -63,6 +70,85 @@ const GUARD_LEAVE_LINES = [
     speak: 'No travel plan in this room.'
   }
 ];
+
+export interface SceneThemeDef {
+  levelId: LevelId;
+  sceneNameZh: string;
+  sceneNameEn: string;
+  room2Name: string;
+  bgColor: string;
+  fogColor: string;
+  ceilingColor: string;
+  barColor: string;
+  cellLightColor: string;
+  room2LightColor: string;
+  corrLightColor: string;
+  doorColor: string;
+  showGlassPane: boolean;
+}
+
+export const SCENE_THEMES: Record<LevelId, SceneThemeDef> = {
+  1: {
+    levelId: 1,
+    sceneNameZh: '经典牢房 + 秘密杂物间',
+    sceneNameEn: 'Classic Cell + Secret Storage',
+    room2Name: 'SECRET STORAGE',
+    bgColor: '#0c111b',
+    fogColor: '#0c111b',
+    ceilingColor: '#334155',
+    barColor: '#1f2937',
+    cellLightColor: '#fffbeb',
+    room2LightColor: '#fde68a',
+    corrLightColor: '#93c5fd',
+    doorColor: '#334155',
+    showGlassPane: false
+  },
+  2: {
+    levelId: 2,
+    sceneNameZh: '午夜机场候机厅 + 登机控制室',
+    sceneNameEn: 'Midnight Airport Lounge + Control Room',
+    room2Name: 'CONTROL ROOM',
+    bgColor: '#071529',
+    fogColor: '#071529',
+    ceilingColor: '#1e3a5f',
+    barColor: '#94a3b8',
+    cellLightColor: '#e0f2fe',
+    room2LightColor: '#7dd3fc',
+    corrLightColor: '#38bdf8',
+    doorColor: '#0284c7',
+    showGlassPane: true
+  },
+  3: {
+    levelId: 3,
+    sceneNameZh: '古蜀博物馆展厅 + 地下宝库',
+    sceneNameEn: 'Ancient Shu Museum + Artifact Vault',
+    room2Name: 'ARTIFACT VAULT',
+    bgColor: '#1a1109',
+    fogColor: '#1a1109',
+    ceilingColor: '#3b2112',
+    barColor: '#b45309',
+    cellLightColor: '#fef3c7',
+    room2LightColor: '#fbbf24',
+    corrLightColor: '#f59e0b',
+    doorColor: '#78350f',
+    showGlassPane: false
+  },
+  4: {
+    levelId: 4,
+    sceneNameZh: '熊猫竹林木屋 + 山顶观景台',
+    sceneNameEn: 'Bamboo Cabin + Sunrise Lookout',
+    room2Name: 'LOOKOUT DECK',
+    bgColor: '#163547',
+    fogColor: '#1b3b4b',
+    ceilingColor: '#5c3d24',
+    barColor: '#15803d',
+    cellLightColor: '#fef9c3',
+    room2LightColor: '#bbf7d0',
+    corrLightColor: '#67e8f9',
+    doorColor: '#166534',
+    showGlassPane: false
+  }
+};
 
 export const TUNNEL_LAYER_NAMES = ['Soft Dirt', 'Clay Layer', 'Hard Rock', 'Plane Gate'];
 
@@ -128,7 +214,15 @@ const OBSTACLE_BOXES: Box2D[] = [
   // Bed footprint (center x=-2.05, z=0.65, width=1.5, depth=2.3)
   { minX: -2.85, maxX: -1.25, minZ: -0.55, maxZ: 1.85 },
   // Trade desk footprint (center x=2.0, z=-1.15, width=1.5, depth=0.9)
-  { minX: 1.22, maxX: 2.8, minZ: -1.65, maxZ: -0.65 }
+  { minX: 1.22, maxX: 2.8, minZ: -1.65, maxZ: -0.65 },
+  // Room B decorative prop corner (back-left x=-1.95, z=5.75)
+  { minX: -2.65, maxX: -1.25, minZ: 5.15, maxZ: 6.4 }
+];
+
+// Partition wall segments flanking the 1.7m doorway at z = 3.0 (active when Room B is unlocked!)
+const PARTITION_BOXES: Box2D[] = [
+  { minX: -3.1, maxX: -0.86, minZ: 2.84, maxZ: 3.16 },
+  { minX: 0.86, maxX: 3.1, minZ: 2.84, maxZ: 3.16 }
 ];
 
 function resolveCircleAABB(pos: THREE.Vector3, radius: number, box: Box2D): void {
@@ -213,6 +307,25 @@ export class EscapeWorld3D {
   private dirtMound!: THREE.Mesh;
   private safeDoor!: THREE.Mesh;
   private traderMesh!: THREE.Group;
+
+  // Dynamic Theme & Dual-Room Connected Architecture (Room A + Room B!)
+  private themeWallTextures!: Record<LevelId, THREE.CanvasTexture>;
+  private themeFloorTextures!: Record<LevelId, THREE.CanvasTexture>;
+  private wallMat!: THREE.MeshStandardMaterial;
+  private floorMat!: THREE.MeshStandardMaterial;
+  private ceilingMat!: THREE.MeshStandardMaterial;
+  private barMat!: THREE.MeshStandardMaterial;
+  private doorMat!: THREE.MeshStandardMaterial;
+  private cellLight!: THREE.PointLight;
+  private room2Light!: THREE.PointLight;
+  private corrLight1!: THREE.PointLight;
+  private corrLight2!: THREE.PointLight;
+  private airportGlassPane!: THREE.Mesh;
+  private room2Door!: THREE.Mesh;
+  private room2DoorSign!: THREE.Mesh;
+  private room2DoorOpenLerp = 0;
+  private room2DoorSignUnlocked = false;
+  private room2PropGroups = new Map<LevelId, THREE.Group>();
 
   // Patrol Guard Robot outside bars (calm, kid-friendly timing!)
   private guardGroup = new THREE.Group();
@@ -304,25 +417,29 @@ export class EscapeWorld3D {
   }
 
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight('#c7d2fe', '#334155', 0.85);
+    const hemi = new THREE.HemisphereLight('#c7d2fe', '#334155', 0.9);
     this.scene.add(hemi);
 
-    const cellLight = new THREE.PointLight('#fffbeb', 2.4, 11, 1.3);
-    cellLight.position.set(0, 2.9, 0.2);
-    cellLight.castShadow = true;
-    this.scene.add(cellLight);
+    this.cellLight = new THREE.PointLight('#fffbeb', 2.4, 11, 1.3);
+    this.cellLight.position.set(0, 2.9, 0.2);
+    this.cellLight.castShadow = true;
+    this.scene.add(this.cellLight);
+
+    this.room2Light = new THREE.PointLight('#fde68a', 2.2, 10, 1.3);
+    this.room2Light.position.set(0, 2.85, 4.8);
+    this.scene.add(this.room2Light);
 
     const deskLamp = new THREE.PointLight('#fbbf24', 1.2, 5, 1.5);
     deskLamp.position.set(2.1, 1.35, -0.6);
     this.scene.add(deskLamp);
 
-    const corrLight1 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
-    corrLight1.position.set(-3.2, 2.9, -4.4);
-    this.scene.add(corrLight1);
+    this.corrLight1 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
+    this.corrLight1.position.set(-3.2, 2.9, -4.4);
+    this.scene.add(this.corrLight1);
 
-    const corrLight2 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
-    corrLight2.position.set(3.2, 2.9, -4.4);
-    this.scene.add(corrLight2);
+    this.corrLight2 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
+    this.corrLight2.position.set(3.2, 2.9, -4.4);
+    this.scene.add(this.corrLight2);
   }
 
   private addGlowOutline(
@@ -340,30 +457,43 @@ export class EscapeWorld3D {
   }
 
   private buildEnvironment(): void {
-    const wallTex = createConcreteWallTexture();
-    const floorTex = createFloorTexture();
+    this.themeWallTextures = {
+      1: createConcreteWallTexture(),
+      2: createAirportWallTexture(),
+      3: createMuseumWallTexture(),
+      4: createBambooCabinWallTexture()
+    };
+    this.themeFloorTextures = {
+      1: createFloorTexture(),
+      2: createAirportFloorTexture(),
+      3: createMuseumFloorTexture(),
+      4: createBambooFloorTexture()
+    };
     const woodTex = createWoodTexture();
     const rugTex = createPandaRugTexture();
     const dirtTex = createTunnelDirtTexture();
     const posterTex = createChengduPosterTexture();
 
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.88 });
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 });
+    this.wallMat = new THREE.MeshStandardMaterial({ map: this.themeWallTextures[1], roughness: 0.84 });
+    this.floorMat = new THREE.MeshStandardMaterial({ map: this.themeFloorTextures[1], roughness: 0.82 });
+    this.ceilingMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.92 });
     const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
-    const ironMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.78, roughness: 0.35 });
+    this.barMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.72, roughness: 0.35 });
+    this.doorMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.6, roughness: 0.4 });
+    const wallMat = this.wallMat;
+    const floorMat = this.floorMat;
+    const ironMat = this.barMat;
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), floorMat);
+    // Extended floor & ceiling covering Corridor + Room A + Connected Room B (z from -7 to +7)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, -2.0);
+    floor.position.set(0, 0, 0);
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(18, 12),
-      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.95 })
-    );
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), this.ceilingMat);
     ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(0, 3.2, -2.0);
+    ceiling.position.set(0, 3.2, 0);
     this.scene.add(ceiling);
 
     const lampFixture = new THREE.Mesh(
@@ -373,19 +503,73 @@ export class EscapeWorld3D {
     lampFixture.position.set(0, 3.15, 0.2);
     this.scene.add(lampFixture);
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.2, 0.2), wallMat);
-    backWall.position.set(0, 1.6, 3.0);
-    this.scene.add(backWall);
+    const lampFixture2 = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.08, 0.28),
+      new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+    );
+    lampFixture2.position.set(0, 3.15, 4.8);
+    this.scene.add(lampFixture2);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
-    leftWall.position.set(-3.0, 1.6, 0);
+    // Side walls span BOTH Room A & Room B (z = -2.6 .. +6.7, length 9.4, center z = 2.05)
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 9.4), wallMat);
+    leftWall.position.set(-3.0, 1.6, 2.05);
     this.scene.add(leftWall);
 
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
-    rightWall.position.set(3.0, 1.6, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 9.4), wallMat);
+    rightWall.position.set(3.0, 1.6, 2.05);
     this.scene.add(rightWall);
 
-    this.occluderMeshes.push(backWall, leftWall, rightWall);
+    // Partition wall between Room A and Room B at z = 3.0 with a 1.72m doorway in the center!
+    const partLeft = new THREE.Mesh(new THREE.BoxGeometry(2.14, 3.2, 0.22), wallMat);
+    partLeft.position.set(-1.93, 1.6, 3.0);
+    this.scene.add(partLeft);
+
+    const partRight = new THREE.Mesh(new THREE.BoxGeometry(2.14, 3.2, 0.22), wallMat);
+    partRight.position.set(1.93, 1.6, 3.0);
+    this.scene.add(partRight);
+
+    const partHeader = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.85, 0.22), wallMat);
+    partHeader.position.set(0, 2.775, 3.0);
+    this.scene.add(partHeader);
+
+    // Far back wall of Room B at z = 6.6
+    const room2BackWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.2, 0.2), wallMat);
+    room2BackWall.position.set(0, 1.6, 6.6);
+    this.scene.add(room2BackWall);
+
+    // Sliding Security Door separating Room A & Room B (opens smoothly at 50% Tunnel!)
+    this.room2Door = new THREE.Mesh(new THREE.BoxGeometry(1.74, 2.36, 0.14), this.doorMat);
+    this.room2Door.position.set(0, 1.18, 3.0);
+    const doorOutline = this.addGlowOutline(this.room2Door, [1.78, 2.4, 0.18], [0, 0, 0]);
+    this.scene.add(this.room2Door);
+
+    // Glowing sign above Room 2 Doorway
+    this.room2DoorSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.72, 0.44),
+      new THREE.MeshStandardMaterial({
+        map: createRoom2DoorSignTexture(SCENE_THEMES[1].room2Name, false),
+        roughness: 0.45
+      })
+    );
+    this.room2DoorSign.rotation.y = Math.PI;
+    this.room2DoorSign.position.set(0, 2.74, 2.86);
+    this.scene.add(this.room2DoorSign);
+
+    this.occluderMeshes.push(leftWall, rightWall, partLeft, partRight, partHeader, room2BackWall, this.room2Door);
+
+    this.interactables.push({
+      id: 'room2_door',
+      hitMeshes: [this.room2Door],
+      outline: doorOutline,
+      getPrompt: () => {
+        if (this.state.tunnelPercent >= 50) return null;
+        const theme = SCENE_THEMES[this.state.levelId];
+        return `🔒 ${theme.room2Name} Door — Dig Tunnel to 50% to Open! (${Math.floor(this.state.tunnelPercent)}%/50%)`;
+      }
+    });
+
+    // Themed centerpiece props in Room B back-left corner (-1.95, 0, 5.75)
+    this.buildRoom2ThemeProps(woodMat);
 
     const corrFarWall = new THREE.Mesh(new THREE.BoxGeometry(18, 3.2, 0.2), wallMat);
     corrFarWall.position.set(0, 1.6, -6.8);
@@ -421,6 +605,21 @@ export class EscapeWorld3D {
       this.scene.add(bar);
     }
 
+    // Translucent airport terminal glass pane (visible on Level 2!)
+    this.airportGlassPane = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.9, 2.95),
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    this.airportGlassPane.position.set(0, 1.55, -2.56);
+    this.airportGlassPane.visible = false;
+    this.scene.add(this.airportGlassPane);
+
     const poster = new THREE.Mesh(
       new THREE.PlaneGeometry(1.45, 0.96),
       new THREE.MeshStandardMaterial({ map: posterTex, roughness: 0.6 })
@@ -438,7 +637,7 @@ export class EscapeWorld3D {
     deskSign.position.set(2.88, 1.88, -1.15);
     this.scene.add(deskSign);
 
-    // ===== 4 ILLUSTRATED UNIT 5 WALL CLUE PHOTOS (Dynamically updated per Level!) =====
+    // ===== 4 ILLUSTRATED UNIT 5 WALL CLUE PHOTOS (Part 1 & 2 in Room A; Part 3 & 4 in Connected Room B!) =====
     const initClues = getLevelClues(1);
     const cluePlacements: Array<{
       slotIdx: number;
@@ -448,8 +647,8 @@ export class EscapeWorld3D {
     }> = [
       { slotIdx: 0, id: 'clue_l15', pos: [-2.88, 1.86, -1.18], rotY: Math.PI / 2 },
       { slotIdx: 1, id: 'clue_l16', pos: [-2.88, 1.86, 0.95], rotY: Math.PI / 2 },
-      { slotIdx: 2, id: 'clue_l17', pos: [-1.25, 1.82, 2.88], rotY: Math.PI },
-      { slotIdx: 3, id: 'clue_l18', pos: [1.25, 1.82, 2.88], rotY: Math.PI }
+      { slotIdx: 2, id: 'clue_l17', pos: [-2.88, 1.84, 4.55], rotY: Math.PI / 2 },
+      { slotIdx: 3, id: 'clue_l18', pos: [0.35, 1.84, 6.48], rotY: Math.PI }
     ];
     for (const cp of cluePlacements) {
       const initClue = initClues[cp.slotIdx];
@@ -752,9 +951,9 @@ export class EscapeWorld3D {
     this.traderMesh.add(tCap);
     this.scene.add(this.traderMesh);
 
-    // ===== 4. SECRET WALL SAFE =====
+    // ===== 4. SECRET WALL SAFE (Inside Connected Room B!) =====
     const safeGroup = new THREE.Group();
-    safeGroup.position.set(2.74, 1.18, 2.2);
+    safeGroup.position.set(2.74, 1.22, 4.75);
     const safeBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.45, 0.65, 0.65),
       new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.75, roughness: 0.35 })
@@ -789,6 +988,102 @@ export class EscapeWorld3D {
         return '🔐 [F / Click] Unlock Wall Safe → Get ✈️ Chengdu Plane Pass!';
       }
     });
+  }
+
+  private buildRoom2ThemeProps(woodMat: THREE.Material): void {
+    // Level 1: Storage crates
+    const g1 = new THREE.Group();
+    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.85), woodMat);
+    crate1.position.set(-1.95, 0.425, 5.75);
+    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), woodMat);
+    crate2.position.set(-1.85, 1.16, 5.72);
+    crate2.rotation.y = 0.35;
+    g1.add(crate1, crate2);
+    this.scene.add(g1);
+    this.room2PropGroups.set(1, g1);
+
+    // Level 2: Airport Flight Control Radar Console
+    const g2 = new THREE.Group();
+    const base2 = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.95, 0.72),
+      new THREE.MeshStandardMaterial({ color: '#1e3a8a', metalness: 0.6, roughness: 0.35 })
+    );
+    base2.position.set(-1.95, 0.475, 5.75);
+    const screen2 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 0.56, 0.08),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+    );
+    screen2.position.set(-1.95, 1.24, 5.72);
+    screen2.rotation.y = 0.4;
+    g2.add(base2, screen2);
+    g2.visible = false;
+    this.scene.add(g2);
+    this.room2PropGroups.set(2, g2);
+
+    // Level 3: Ancient Shu Golden Museum Display Pedestal
+    const g3 = new THREE.Group();
+    const ped3 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.88, 1.05, 0.88),
+      new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.65 })
+    );
+    ped3.position.set(-1.95, 0.525, 5.75);
+    const orb3 = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.28, 0),
+      new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.18, emissive: '#b45309', emissiveIntensity: 0.35 })
+    );
+    orb3.position.set(-1.95, 1.38, 5.75);
+    g3.add(ped3, orb3);
+    g3.visible = false;
+    this.scene.add(g3);
+    this.room2PropGroups.set(3, g3);
+
+    // Level 4: Lush Green Panda Bamboo Grove Cluster
+    const g4 = new THREE.Group();
+    const bambooMat = new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.55 });
+    for (const [bx, bz, bh] of [
+      [-2.15, 5.65, 2.7],
+      [-1.8, 5.95, 2.9],
+      [-1.65, 5.5, 2.4],
+      [-2.2, 6.0, 2.5]
+    ]) {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, bh, 10), bambooMat);
+      stalk.position.set(bx, bh / 2, bz);
+      g4.add(stalk);
+    }
+    g4.visible = false;
+    this.scene.add(g4);
+    this.room2PropGroups.set(4, g4);
+  }
+
+  private refreshRoom2DoorSign(levelId: LevelId, unlocked: boolean): void {
+    this.room2DoorSignUnlocked = unlocked;
+    const mat = this.room2DoorSign.material as THREE.MeshStandardMaterial;
+    if (mat.map) mat.map.dispose();
+    mat.map = createRoom2DoorSignTexture(SCENE_THEMES[levelId].room2Name, unlocked);
+    mat.needsUpdate = true;
+  }
+
+  private applySceneTheme(levelId: LevelId): void {
+    const theme = SCENE_THEMES[levelId];
+    this.scene.background = new THREE.Color(theme.bgColor);
+    this.scene.fog = new THREE.Fog(theme.fogColor, 9, 24);
+    this.wallMat.map = this.themeWallTextures[levelId];
+    this.wallMat.needsUpdate = true;
+    this.floorMat.map = this.themeFloorTextures[levelId];
+    this.floorMat.needsUpdate = true;
+    this.ceilingMat.color.set(theme.ceilingColor);
+    this.barMat.color.set(theme.barColor);
+    this.doorMat.color.set(theme.doorColor);
+    this.cellLight.color.set(theme.cellLightColor);
+    this.room2Light.color.set(theme.room2LightColor);
+    this.corrLight1.color.set(theme.corrLightColor);
+    this.corrLight2.color.set(theme.corrLightColor);
+    this.airportGlassPane.visible = theme.showGlassPane;
+
+    for (const [lid, grp] of this.room2PropGroups.entries()) {
+      grp.visible = lid === levelId;
+    }
+    this.refreshRoom2DoorSign(levelId, false);
   }
 
   private buildHeldTools(): void {
@@ -1128,7 +1423,10 @@ export class EscapeWorld3D {
 
     const lv = getLevelDef(levelId);
     const firstClue = lv.clues[0];
+    this.applySceneTheme(levelId);
     this.refreshWallPosterTextures(levelId);
+    this.room2DoorOpenLerp = 0;
+    this.room2Door.position.x = 0;
 
     this.playerPos.set(0, 1.62, 1.35);
     this.yaw = 0.25;
@@ -1284,6 +1582,17 @@ export class EscapeWorld3D {
       return;
     }
 
+    if (target === 'room2_door') {
+      sfx.playError();
+      const theme = SCENE_THEMES[this.state.levelId];
+      this.showToast(
+        `🔒 ${theme.room2Name} Door opens at 50% Tunnel! Keep digging!`,
+        '#fbbf24',
+        4.2
+      );
+      return;
+    }
+
     if (target === 'rug') {
       this.toggleRugQuick();
       return;
@@ -1428,14 +1737,24 @@ export class EscapeWorld3D {
         speech.speak(clearedClue.sentence, 0.82);
         if (reachedTier < 4) {
           const nextClue = lv.clues[reachedTier];
-          this.showToast(
-            `🎉 Part ${reachedTier + 1} Unlocked! Check ${nextClue.lesson} (${nextClue.wordsLabel})!`,
-            '#38bdf8',
-            5.5
-          );
+          if (reachedTier === 2) {
+            const theme = SCENE_THEMES[this.state.levelId];
+            this.refreshRoom2DoorSign(this.state.levelId, true);
+            this.showToast(
+              `🔓 ${theme.room2Name} DOOR OPENED! Walk through the back doorway for Part 3 (${nextClue.wordsLabel})!`,
+              '#4ade80',
+              6.0
+            );
+          } else {
+            this.showToast(
+              `🎉 Part ${reachedTier + 1} Unlocked! Check ${nextClue.lesson} (${nextClue.wordsLabel})!`,
+              '#38bdf8',
+              5.5
+            );
+          }
         } else {
           this.showToast(
-            '🎉 TUNNEL 100%! Now open the Wall Safe (Right Back) for your Chengdu Plane Pass!',
+            '🎉 TUNNEL 100%! Walk into Room 2 to open the Wall Safe for your Chengdu Plane Pass!',
             '#4ade80',
             5.5
           );
@@ -1676,11 +1995,18 @@ export class EscapeWorld3D {
       const dz = (-cos * fwd - sin * strafe) * speed * dt;
 
       this.playerPos.x = Math.max(-2.48, Math.min(2.48, this.playerPos.x + dx));
-      this.playerPos.z = Math.max(-2.12, Math.min(2.48, this.playerPos.z + dz));
+      const room2Open = this.state.tunnelPercent >= 50;
+      const maxZ = room2Open ? 6.12 : 2.52;
+      this.playerPos.z = Math.max(-2.12, Math.min(maxZ, this.playerPos.z + dz));
 
-      // Smooth circle-vs-AABB obstacle resolution for Bed & Desk (no teleport snapping!)
+      // Smooth circle-vs-AABB obstacle resolution for Bed, Desk & Room B props
       for (const box of OBSTACLE_BOXES) {
         resolveCircleAABB(this.playerPos, 0.34, box);
+      }
+      if (room2Open) {
+        for (const box of PARTITION_BOXES) {
+          resolveCircleAABB(this.playerPos, 0.34, box);
+        }
       }
 
       this.bobPhase += dt * 8.2;
@@ -1698,10 +2024,18 @@ export class EscapeWorld3D {
   private updateRugAnim(dt: number): void {
     const target = this.state.rugOpen ? 1 : 0;
     this.rugOpenLerp += (target - this.rugOpenLerp) * Math.min(1, dt * 10);
-    // Rolls cleanly toward back wall (z = 2.05) well clear of the tunnel opening at z = -0.15!
-    this.rugGroup.position.z = -0.15 + this.rugOpenLerp * 2.2;
+    // Rolls neatly toward z = 1.65 well clear of both the tunnel (-0.15) and Room 2 doorway (3.0)!
+    this.rugGroup.position.z = -0.15 + this.rugOpenLerp * 1.8;
     this.rugGroup.scale.z = 1 - this.rugOpenLerp * 0.78;
     this.rugGroup.position.y = 0.025 + this.rugOpenLerp * 0.09;
+
+    // Smoothly slide Room 2 Security Door open once tunnel hits 50%!
+    const doorOpenTarget = this.state.tunnelPercent >= 50 ? 1 : 0;
+    this.room2DoorOpenLerp += (doorOpenTarget - this.room2DoorOpenLerp) * Math.min(1, dt * 3.5);
+    this.room2Door.position.x = -this.room2DoorOpenLerp * 1.68;
+    if (doorOpenTarget === 1 && !this.room2DoorSignUnlocked) {
+      this.refreshRoom2DoorSign(this.state.levelId, true);
+    }
   }
 
   private updateToolAnim(dt: number): void {
@@ -1741,7 +2075,8 @@ export class EscapeWorld3D {
       this.state.guardStatus = 'watching';
       this.state.guardDistance = 0;
 
-      const caught = this.state.rugOpen || (this.state.toolLevel > 0 && !this.state.toolStowed);
+      const inRoomA = this.playerPos.z < 3.1;
+      const caught = this.state.rugOpen || (inRoomA && this.state.toolLevel > 0 && !this.state.toolStowed);
       if (caught && this.guardGraceTimer <= 0 && this.guardBustedCooldown <= 0) {
         this.state.guardStatus = 'alert';
         this.guardBustedCooldown = 5;
@@ -1911,8 +2246,8 @@ export class EscapeWorld3D {
     const clueBeaconPos: Record<string, [number, number, number]> = {
       clue_l15: [-2.45, 2.55, -1.18],
       clue_l16: [-2.45, 2.55, 0.95],
-      clue_l17: [-1.25, 2.52, 2.45],
-      clue_l18: [1.25, 2.52, 2.45]
+      clue_l17: [-2.45, 2.52, 4.55],
+      clue_l18: [0.35, 2.52, 6.05]
     };
 
     const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
@@ -1921,30 +2256,35 @@ export class EscapeWorld3D {
       st.tunnelPercent < 100 && !st.verifiedClues.includes(currentChapterClue.id);
     const needToolUpgrade =
       st.toolLevel > 0 && st.tunnelPercent < 100 && !needChapterClue && st.toolLevel < curLayer + 1;
+    const inRoomA = this.playerPos.z < 2.8;
 
     if (needChapterClue) {
-      // Current chapter's 2-word Wall Photo comes first (gradual 1 chapter at a time!)
       const p = clueBeaconPos[currentChapterClue.id];
-      this.goalBeacon.position.set(p[0], p[1] + bob, p[2]);
+      // If the needed photo is in Room B and player is still in Room A, guide them right through the open doorway!
+      if (p[2] > 3.0 && inRoomA) {
+        this.goalBeacon.position.set(0, 1.72 + bob, 2.85);
+      } else {
+        this.goalBeacon.position.set(p[0], p[1] + bob, p[2]);
+      }
       this.goalBeaconMat.color.set('#38bdf8');
     } else if (st.toolLevel === 0) {
-      // Chapter 1: Grab Small Spoon under the Bed!
       this.goalBeacon.position.set(-2.05, 1.48 + bob, 0.65);
       this.goalBeaconMat.color.set('#fde047');
     } else if (needToolUpgrade) {
-      // Chapters 2-4: Visit Free Tool Desk to spiral-review & unlock next tool!
       this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
       this.goalBeaconMat.color.set('#fb923c');
     } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
-      // Finale Step A: Unlock Wall Safe for the Chengdu Plane Pass!
-      this.goalBeacon.position.set(2.35, 1.85 + bob, 2.2);
+      // Safe is inside Room B! Guide through doorway if still in Room A
+      if (inRoomA) {
+        this.goalBeacon.position.set(0, 1.72 + bob, 2.85);
+      } else {
+        this.goalBeacon.position.set(2.35, 1.85 + bob, 4.75);
+      }
       this.goalBeaconMat.color.set('#fde047');
     } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
-      // Finale Step B: Escape out the glowing green tunnel!
       this.goalBeacon.position.set(0, 1.32 + bob, -0.15);
       this.goalBeaconMat.color.set('#4ade80');
     } else {
-      // Digging current chapter's 25% slice!
       this.goalBeacon.position.set(0, 0.95 + bob, -0.15);
       this.goalBeaconMat.color.set(st.rugOpen ? '#fde047' : '#38bdf8');
     }
@@ -1978,6 +2318,8 @@ export class EscapeWorld3D {
     this.dirtParticles = [];
     this.particleGeo.dispose();
     for (const m of this.dirtParticleMats) m.dispose();
+    for (const t of Object.values(this.themeWallTextures)) t.dispose();
+    for (const t of Object.values(this.themeFloorTextures)) t.dispose();
 
     this.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();

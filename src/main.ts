@@ -9,6 +9,7 @@ import { getLevelDef, UNIT5_LEVELS, UNIT5_WORDS, type LevelId } from './data/uni
 import {
   EscapeWorld3D,
   getLevelClues,
+  SCENE_THEMES,
   TOOLS,
   TUNNEL_LAYER_NAMES,
   type EscapeState,
@@ -486,6 +487,7 @@ function refreshMasteryUI(): void {
   levelSelector.innerHTML = '';
   for (const lv of UNIT5_LEVELS) {
     const ls = wordEngine.getLevelStats(lv.id);
+    const theme = SCENE_THEMES[lv.id];
     const card = document.createElement('button');
     card.className = lv.id === selectedLevelId ? 'level-card selected' : 'level-card';
     card.innerHTML = `
@@ -493,6 +495,7 @@ function refreshMasteryUI(): void {
         <span>${lv.emoji} ${lv.titleZh}</span>
         <span class="level-card-pct">${ls.pct >= 100 ? '🏆 100%' : `${ls.pct}%`}</span>
       </div>
+      <div class="level-card-scene">🗺️ ${theme.sceneNameZh}</div>
       <div class="level-card-words">${lv.subtitle}</div>
     `;
     card.addEventListener('click', () => selectLevel(lv.id));
@@ -510,8 +513,9 @@ function renderHud(st: EscapeState): void {
   hudEnergyText.textContent = `${Math.floor(st.energy)} / ${st.maxEnergy}`;
 
   const lv = getLevelDef(st.levelId);
+  const theme = SCENE_THEMES[st.levelId];
   const levelClues = lv.clues;
-  hudClock.textContent = `LV.${lv.id} · ${lv.lesson}`;
+  hudClock.textContent = `LV.${lv.id} · ${theme.sceneNameZh.split(' + ')[0]}`;
   const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
   hudTunnel.textContent = `🕳️ ${Math.floor(st.tunnelPercent)}% · ${TUNNEL_LAYER_NAMES[chapIdx]}`;
   hudClues.innerHTML = `🖼️ Clues <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
@@ -579,14 +583,17 @@ function renderHud(st: EscapeState): void {
   const needUpgrade = st.toolLevel > 0 && st.tunnelPercent < 100 && !needChapterClue && st.toolLevel < curLayer + 1;
 
   if (needChapterClue) {
-    goalNow.textContent = `🖼️ ${curClue.lesson}: Follow BLUE beacon → Learn (${curClue.wordsLabel})!`;
+    goalNow.textContent =
+      curLayer >= 2
+        ? `🚪 Walk through Back Door into ${theme.room2Name} → Learn ${curClue.lesson} (${curClue.wordsLabel})!`
+        : `🖼️ ${curClue.lesson}: Follow BLUE beacon → Learn (${curClue.wordsLabel})!`;
   } else if (st.toolLevel === 0) {
     goalNow.textContent = '🛏️ Look LEFT at the Bed → Click / [F] to get your Small Spoon!';
   } else if (needUpgrade) {
     const nextTool = TOOLS[curLayer + 1];
     goalNow.textContent = `🛠️ Click TOOL DESK (Right) → Review words for FREE ${nextTool.name}!`;
   } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
-    goalNow.textContent = '🔐 Follow GOLD beacon (Right Back) → Open Wall Safe for ✈️ Plane Pass!';
+    goalNow.textContent = `🔐 Walk into ${theme.room2Name} (Back Door) → Open Wall Safe for ✈️ Plane Pass!`;
   } else if (readyExit) {
     goalNow.textContent = st.rugOpen
       ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
@@ -775,9 +782,10 @@ function renderShop(): void {
     btnFreeTool.textContent = `🔒 DIG TO ${(nextTool.level - 1) * 25}% FIRST`;
     btnFreeTool.disabled = true;
   } else if (requiredClue && !st.verifiedClues.includes(requiredClue.id)) {
+    const roomHint = nextTool.level >= 3 ? ` inside ${SCENE_THEMES[st.levelId].room2Name} (Back Door)` : '';
     shopToolIcon.textContent = '🖼️';
     shopToolTitle.textContent = `Learn ${requiredClue.lesson} First!`;
-    shopToolDesc.textContent = `Click the ${requiredClue.lesson} Wall Photo (${requiredClue.wordsLabel}) first, then get ${nextTool.name} FREE!`;
+    shopToolDesc.textContent = `Click the ${requiredClue.lesson} Wall Photo${roomHint} (${requiredClue.wordsLabel}) first, then get ${nextTool.name} FREE!`;
     btnFreeTool.textContent = `🖼️ CHECK ${requiredClue.lesson.toUpperCase()} FIRST`;
     btnFreeTool.disabled = true;
   } else {
