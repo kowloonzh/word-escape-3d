@@ -282,6 +282,7 @@ export interface WorldCallbacks {
   onInspectClue: (clue: WallClueDef) => void;
   onTriggerWordBoost: (rewardType: BoostRewardType, label: string, maxChapter?: number) => void;
   onCaughtByGuard: () => void;
+  onStartFlightCutscene: () => void;
   onEscapeVictory: () => void;
 }
 
@@ -1698,15 +1699,15 @@ export class EscapeWorld3D {
       this.showToast('📢 Partner called the Guard away (+14s safe)!', '#fbbf24', 4.5);
     } else if (rewardType === 'final_escape') {
       this.cancelPendingEscapeTimer();
-      this.escapeAnimTimer = 2.2;
-      sfx.playVictory();
-      this.showToast('✈️ BREAKOUT SUCCESS! FLYING TO CHENGDU!', '#fde047', 4.0);
+      this.escapeAnimTimer = 1.25;
+      sfx.playUpgrade();
+      this.showToast('🕳️ Crawling out of the tunnel... Boarding the Chengdu Plane! ✈️', '#fde047', 3.0);
       this.escapeVictoryTimeout = window.setTimeout(() => {
         this.escapeVictoryTimeout = null;
         if (this.destroyed) return;
         this.setScreen('victory');
-        this.callbacks.onEscapeVictory();
-      }, 2200);
+        this.callbacks.onStartFlightCutscene();
+      }, 1250);
       return;
     }
     this.setScreen('playing');

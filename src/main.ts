@@ -27,7 +27,16 @@ const screenShop = document.getElementById('screen-shop')!;
 const screenClue = document.getElementById('screen-clue')!;
 const screenBusted = document.getElementById('screen-busted')!;
 const screenWordBook = document.getElementById('screen-word-book')!;
+const screenFlight = document.getElementById('screen-flight')!;
 const screenVictory = document.getElementById('screen-victory')!;
+
+// Flight Cutscene elements
+const flightStatusBadge = document.getElementById('flight-status-badge')!;
+const flightRoutePct = document.getElementById('flight-route-pct')!;
+const flightRouteFill = document.getElementById('flight-route-fill')!;
+const flightRoutePlane = document.getElementById('flight-route-plane')!;
+const flightCaptainEn = document.getElementById('flight-captain-en')!;
+const flightCaptainZh = document.getElementById('flight-captain-zh')!;
 
 // HUD elements
 const hudEnergyFill = document.getElementById('hud-energy-fill')!;
@@ -120,6 +129,8 @@ let activeClue: WallClueDef | null = null;
 let clueOpenedAt = 0;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
+let flightTimers: number[] = [];
+let flightProgressInterval: number | null = null;
 let lastRoomInfo: RoomInfoMsg | null = null;
 let qrNetMode: 'lan' | 'tailscale' =
   localStorage.getItem('escape_chengdu_qr_net') === 'tailscale' ? 'tailscale' : 'lan';
@@ -159,15 +170,79 @@ function sendWs(payload: unknown): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
 }
 
+function clearFlightTimers(): void {
+  for (const id of flightTimers) window.clearTimeout(id);
+  flightTimers = [];
+  if (flightProgressInterval !== null) {
+    window.clearInterval(flightProgressInterval);
+    flightProgressInterval = null;
+  }
+}
+
 function hideAllModals(): void {
+  clearFlightTimers();
   screenWordBoost.classList.add('hidden');
   screenShop.classList.add('hidden');
   screenClue.classList.add('hidden');
   screenBusted.classList.add('hidden');
   screenWordBook.classList.add('hidden');
+  screenFlight.classList.add('hidden');
   screenVictory.classList.add('hidden');
   titleQrPopover.classList.add('hidden');
   activeClue = null;
+}
+
+function finishFlightToVictory(): void {
+  clearFlightTimers();
+  screenFlight.classList.add('hidden');
+  bustedPending = false;
+  sfx.playVictory();
+  renderVictory();
+  screenVictory.classList.remove('hidden');
+  speech.speak('What a nice travel plan!', 0.84);
+  syncHudToPhones([60, 40, 60, 40, 140]);
+}
+
+function startFlightCutscene(): void {
+  hideAllModals();
+  screenFlight.classList.remove('hidden');
+  sfx.playCabinChimeAndTakeoff();
+
+  flightStatusBadge.textContent = '🛫 TAKING OFF TO CHENGDU!';
+  flightCaptainEn.textContent = '👨‍✈️ “Are we going there by plane? YES!”';
+  flightCaptainZh.textContent = '我们坐飞机去成都啦！';
+  speech.speak('Are we going there by plane?', 0.84);
+
+  const startMs = performance.now();
+  const totalMs = 5200;
+  flightRouteFill.style.width = '4%';
+  flightRoutePlane.style.left = '4%';
+  flightRoutePct.textContent = 'Flying to Chengdu... 4%';
+
+  flightProgressInterval = window.setInterval(() => {
+    const elapsed = performance.now() - startMs;
+    const pct = Math.min(100, Math.max(4, Math.round((elapsed / totalMs) * 100)));
+    flightRouteFill.style.width = `${pct}%`;
+    flightRoutePlane.style.left = `${pct}%`;
+    flightRoutePct.textContent = pct >= 95 ? 'Landing in Chengdu! 🐼' : `Flying to Chengdu... ${pct}%`;
+  }, 120);
+
+  flightTimers.push(
+    window.setTimeout(() => {
+      flightStatusBadge.textContent = '☁️ ABOVE THE CLOUDS · CHENGDU AHEAD!';
+      flightCaptainEn.textContent = '🐼 “We will see the pandas in Chengdu!”';
+      flightCaptainZh.textContent = '马上降落，我们将在成都看大熊猫！';
+      speech.speak('We will see the pandas in Chengdu.', 0.84);
+    }, 2500)
+  );
+
+  flightTimers.push(
+    window.setTimeout(() => {
+      finishFlightToVictory();
+    }, totalMs)
+  );
+
+  syncHudToPhones([50, 40, 80]);
 }
 
 function clearEyeTimer(): void {
@@ -348,12 +423,11 @@ try {
       screenBusted.classList.remove('hidden');
       syncHudToPhones([120, 60, 120]);
     },
+    onStartFlightCutscene: () => {
+      startFlightCutscene();
+    },
     onEscapeVictory: () => {
-      bustedPending = false;
-      hideAllModals();
-      renderVictory();
-      screenVictory.classList.remove('hidden');
-      syncHudToPhones([60, 40, 60, 40, 140]);
+      finishFlightToVictory();
     }
   });
 } catch (err) {
@@ -801,6 +875,7 @@ window.addEventListener('keydown', (e) => {
 
 // UI Button Bindings
 btnStart.addEventListener('click', () => resetAndStartGame());
+document.getElementById('btn-flight-skip')!.addEventListener('click', () => finishFlightToVictory());
 document.getElementById('btn-victory-again')!.addEventListener('click', () => resetAndStartGame());
 document.getElementById('btn-victory-home')!.addEventListener('click', () => returnToTitle());
 

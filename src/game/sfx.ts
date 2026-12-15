@@ -118,6 +118,15 @@ class EscapeSfx {
     this.tone(200, 130, 0.16, 'sawtooth', 0.11);
   }
 
+  public playCabinChimeAndTakeoff(): void {
+    // Classic friendly airplane "Ding-Dong!" cabin bell
+    this.tone(880, 880, 0.24, 'sine', 0.14, 0.05);
+    this.tone(659.25, 659.25, 0.36, 'sine', 0.14, 0.32);
+    // Gentle rising turbine takeoff whoosh
+    this.noise(1.6, 380, 0.08);
+    this.tone(110, 320, 1.5, 'sine', 0.05, 0.4);
+  }
+
   public playVictory(): void {
     const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5];
     notes.forEach((f, i) => {

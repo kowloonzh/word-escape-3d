@@ -283,6 +283,48 @@
         </div>
       </div>
 
+      <!-- AIRPLANE FLIGHT CUTSCENE (Flying to Chengdu by Plane!) -->
+      <div class="overlay flight-overlay hidden" id="screen-flight">
+        <div class="flight-cabin">
+          <div class="flight-top-sign">
+            <span class="badge gold">🔔 SEATBELT ON · FLIGHT U5-CHENGDU</span>
+            <span class="badge cyan" id="flight-status-badge">🛫 TAKING OFF!</span>
+          </div>
+
+          <div class="cabin-window-frame">
+            <div class="cabin-window-glass">
+              <img src="/art/scene-plane.jpg" alt="Flying to Chengdu by plane" class="cabin-sky-img" />
+              <div class="cabin-cloud cloud-1">☁️</div>
+              <div class="cabin-cloud cloud-2">☁️</div>
+              <div class="cabin-cloud cloud-3">☁️</div>
+              <div class="cabin-wing"></div>
+              <div class="cabin-plane-badge">✈️ WINDOW SEAT 5A</div>
+            </div>
+          </div>
+
+          <div class="flight-route-card">
+            <div class="flight-route-labels">
+              <span>🕳️ Secret Tunnel</span>
+              <strong id="flight-route-pct">Flying to Chengdu... 0%</strong>
+              <span>🐼 Chengdu!</span>
+            </div>
+            <div class="flight-route-track">
+              <div class="flight-route-fill" id="flight-route-fill" style="width: 4%"></div>
+              <div class="flight-route-plane" id="flight-route-plane" style="left: 4%">✈️</div>
+            </div>
+          </div>
+
+          <div class="flight-captain-box">
+            <div class="flight-captain-en" id="flight-captain-en">👨‍✈️ “Are we going there by plane? YES!”</div>
+            <div class="flight-captain-zh" id="flight-captain-zh">我们坐飞机去成都啦！</div>
+          </div>
+
+          <div class="flight-foot">
+            <button class="btn-comic-secondary small" id="btn-flight-skip">LAND NOW →</button>
+          </div>
+        </div>
+      </div>
+
       <!-- VICTORY ESCAPE & EYE-CARE REPORT -->
       <div class="overlay hidden" id="screen-victory">
         <div class="victory-modal">
