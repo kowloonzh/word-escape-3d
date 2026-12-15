@@ -117,7 +117,7 @@ async function broadcastRoomInfo(room: Room, lanIp: string, tailscaleIp: string 
 }
 
 const ASSET_EXTS = new Set([
-  '.js', '.mjs', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.json', '.map', '.ts', '.woff', '.woff2'
+  '.js', '.mjs', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.json', '.map', '.ts', '.woff', '.woff2', '.mp3', '.wav', '.ogg'
 ]);
 
 function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -137,7 +137,8 @@ function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): v
   const insideDist = !rel.startsWith('..') && !path.isAbsolute(rel);
 
   const ext = path.extname(pathname).toLowerCase();
-  const looksLikeAsset = ASSET_EXTS.has(ext) || pathname.startsWith('/assets/') || pathname.startsWith('/art/');
+  const looksLikeAsset =
+    ASSET_EXTS.has(ext) || pathname.startsWith('/assets/') || pathname.startsWith('/art/') || pathname.startsWith('/audio/');
 
   if (!insideDist || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     if (looksLikeAsset || (pathname !== '/' && pathname !== '/index.html' && pathname !== '/controller.html')) {
@@ -158,9 +159,40 @@ function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): v
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.webp': 'image/webp',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
     '.json': 'application/json; charset=utf-8'
   };
-  res.writeHead(200, { 'Content-Type': mime[finalExt] || 'application/octet-stream' });
+  const contentType = mime[finalExt] || 'application/octet-stream';
+  const stat = fs.statSync(filePath);
+  const total = stat.size;
+  const range = req.headers.range;
+
+  // Support HTTP Range requests so iOS Safari / mobile browsers play MP3 audio reliably
+  if (range && (finalExt === '.mp3' || finalExt === '.wav' || finalExt === '.ogg')) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
+      if (start >= 0 && start <= end && start < total) {
+        res.writeHead(206, {
+          'Content-Type': contentType,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(end - start + 1)
+        });
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+    }
+  }
+
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': String(total),
+    'Accept-Ranges': 'bytes'
+  });
   fs.createReadStream(filePath).pipe(res);
 }
 

@@ -42,6 +42,8 @@ export interface WordChallengePayload {
   errorFlash?: boolean;
   solved?: boolean;
   hintText?: string;
+  /** Pre-generated neural English MP3 clip(s) for direct phone & host playback */
+  audioUrls?: string[];
 }
 
 export interface GameHudSync {

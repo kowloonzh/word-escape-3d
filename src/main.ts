@@ -763,6 +763,7 @@ const btnMute = document.getElementById('btn-mute')!;
 btnMute.addEventListener('click', () => {
   sfx.muted = !sfx.muted;
   speech.muted = sfx.muted;
+  if (speech.muted) speech.stop();
   btnMute.textContent = sfx.muted ? '🔇' : '🔊';
 });
 document.getElementById('btn-qr')!.addEventListener('click', () => qrPopover.classList.toggle('hidden'));

@@ -52,9 +52,47 @@ function editDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
+const CLIP_MAP: Record<string, string> = {
+  panda: '/audio/panda.mp3',
+  chengdu: '/audio/chengdu.mp3',
+  plane: '/audio/plane.mp3',
+  there: '/audio/there.mp3',
+  trip: '/audio/trip.mp3',
+  around: '/audio/around.mp3',
+  travel: '/audio/travel.mp3',
+  plan: '/audio/plan.mp3',
+  'we will see the pandas in chengdu': '/audio/s1.mp3',
+  'are we going there by plane': '/audio/s2.mp3',
+  'we will have a one-day trip around chengdu': '/audio/s3.mp3',
+  'what a nice travel plan': '/audio/s4.mp3',
+  'who is going there? no trip for you': '/audio/g1.mp3',
+  'is there a secret travel plan': '/audio/g2.mp3',
+  'no plane and no panda trip today': '/audio/g3.mp3',
+  'all quiet. no plane, no panda here': '/audio/g4.mp3',
+  'no travel plan in this room': '/audio/g5.mp3'
+};
+
+function normalizeClipKey(s: string): string {
+  return s.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+}
+
+export function resolveAudioUrls(text: string): string[] {
+  const fullKey = normalizeClipKey(text);
+  if (CLIP_MAP[fullKey]) return [CLIP_MAP[fullKey]];
+  // Support combined utterances like "panda. We will see the pandas in Chengdu."
+  const parts = text
+    .split(/(?<=[.!?])\s+/)
+    .map((p) => CLIP_MAP[normalizeClipKey(p)])
+    .filter(Boolean);
+  return parts;
+}
+
 export class SpeechController {
   private voice: SpeechSynthesisVoice | null = null;
   private lastAmbientAt = 0;
+  private audioEl: HTMLAudioElement | null = null;
+  private playSeq = 0;
+  private playingAudio = false;
   public muted = false;
 
   constructor() {
@@ -73,7 +111,53 @@ export class SpeechController {
     }
   }
 
-  public speak(text: string, rate = 0.84): void {
+  private ensureAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.audioEl) {
+      this.audioEl = new Audio();
+      this.audioEl.preload = 'auto';
+    }
+    return this.audioEl;
+  }
+
+  private playUrlSequence(urls: string[], seq: number, fallbackText: string, rate: number): void {
+    const audio = this.ensureAudio();
+    if (!audio || urls.length === 0) {
+      this.speakViaBrowserTts(fallbackText, rate);
+      return;
+    }
+
+    let idx = 0;
+    const playNext = () => {
+      if (this.muted || seq !== this.playSeq) {
+        this.playingAudio = false;
+        return;
+      }
+      if (idx >= urls.length) {
+        this.playingAudio = false;
+        return;
+      }
+      const url = urls[idx++];
+      this.playingAudio = true;
+      audio.onended = () => playNext();
+      audio.onerror = () => {
+        this.playingAudio = false;
+        if (seq === this.playSeq) this.speakViaBrowserTts(fallbackText, rate);
+      };
+      audio.src = url;
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          this.playingAudio = false;
+          if (seq === this.playSeq) this.speakViaBrowserTts(fallbackText, rate);
+        });
+      }
+    };
+    playNext();
+  }
+
+  private speakViaBrowserTts(text: string, rate: number): void {
     if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -88,22 +172,54 @@ export class SpeechController {
     }
   }
 
+  public stop(): void {
+    this.playSeq += 1;
+    this.playingAudio = false;
+    if (this.audioEl) {
+      try {
+        this.audioEl.pause();
+        this.audioEl.onended = null;
+        this.audioEl.onerror = null;
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public speak(text: string, rate = 0.84): void {
+    if (this.muted || typeof window === 'undefined') return;
+    this.stop();
+    const seq = this.playSeq;
+    const urls = resolveAudioUrls(text);
+    if (urls.length > 0) {
+      this.playUrlSequence(urls, seq, text, rate);
+    } else {
+      this.speakViaBrowserTts(text, rate);
+    }
+  }
+
   /** Gentle in-world speech for dug loot / guard lines without interrupting active speech */
   public speakAmbient(text: string, rate = 0.84, minGapMs = 1400): void {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.muted || typeof window === 'undefined') return;
     const now = performance.now();
     if (now - this.lastAmbientAt < minGapMs) return;
-    try {
-      if (window.speechSynthesis.speaking) return;
-      this.lastAmbientAt = now;
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = this.voice?.lang || 'en-US';
-      if (this.voice) u.voice = this.voice;
-      u.rate = rate;
-      u.pitch = 1.02;
-      window.speechSynthesis.speak(u);
-    } catch {
-      // ignore
+    if (this.playingAudio) return;
+    if ('speechSynthesis' in window && window.speechSynthesis.speaking) return;
+    this.lastAmbientAt = now;
+
+    const urls = resolveAudioUrls(text);
+    if (urls.length > 0) {
+      const seq = ++this.playSeq;
+      this.playUrlSequence(urls, seq, text, rate);
+    } else {
+      this.speakViaBrowserTts(text, rate);
     }
   }
 
@@ -690,7 +806,8 @@ export class ProgressiveWordEngine {
         targetLength: ch.sentence.tokens.length,
         errorFlash: ch.errorFlash,
         solved: ch.solved,
-        hintText: ch.hintText
+        hintText: ch.hintText,
+        audioUrls: resolveAudioUrls(ch.sentence.fullSentence)
       };
     }
 
@@ -701,6 +818,12 @@ export class ProgressiveWordEngine {
       3: `STEP 3 · SPELL IT! Listen & type the word: ${w.simpleClue}`,
       4: `STEP 4 · MASTER CHECK! Say "${w.en}" or spell it!`
     };
+    const hearText =
+      ch.previewSeconds > 0
+        ? `${w.en}. ${w.exampleSentence}`
+        : ch.stage === 2
+          ? w.exampleSentence
+          : w.en;
 
     return {
       challengeId: ch.id,
@@ -728,7 +851,8 @@ export class ProgressiveWordEngine {
       micTranscript: ch.micTranscript,
       errorFlash: ch.errorFlash,
       solved: ch.solved,
-      hintText: ch.hintText
+      hintText: ch.hintText,
+      audioUrls: resolveAudioUrls(hearText)
     };
   }
 

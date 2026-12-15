@@ -200,8 +200,82 @@ document.getElementById('btn-p2-coins')!.addEventListener('click', () => {
   sendWs({ type: 'ctrl_action', slot: 2, action: 'boost_coins' });
 });
 
-// Word Pad controls
-document.getElementById('btn-wp-hear')!.addEventListener('click', () => sendWs({ type: 'word_input', kind: 'hear' }));
+// Word Pad controls + Direct Phone MP3/TTS Audio Playback (100% reliable on iOS/Android!)
+const btnWpHear = document.getElementById('btn-wp-hear')!;
+const phoneAudio = typeof Audio !== 'undefined' ? new Audio() : null;
+if (phoneAudio) phoneAudio.preload = 'auto';
+let phoneAudioSeq = 0;
+
+function speakOnPhoneFallback(text: string): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.rate = 0.84;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // ignore
+  }
+}
+
+function playChallengeAudioOnPhone(ch: WordChallengePayload): void {
+  const seq = ++phoneAudioSeq;
+  const fallbackText = ch.previewActive
+    ? `${ch.en}. ${ch.exampleSentence}`
+    : ch.stage === 2 || Boolean(ch.selectedIndices)
+      ? ch.exampleSentence
+      : ch.en;
+  const urls = ch.audioUrls && ch.audioUrls.length > 0 ? ch.audioUrls : [];
+
+  btnWpHear.textContent = '🔊 PLAYING...';
+  const resetLabel = () => {
+    if (seq === phoneAudioSeq) btnWpHear.textContent = '🔊 HEAR';
+  };
+
+  if (!phoneAudio || urls.length === 0) {
+    speakOnPhoneFallback(fallbackText);
+    setTimeout(resetLabel, 900);
+    return;
+  }
+
+  let idx = 0;
+  const next = () => {
+    if (seq !== phoneAudioSeq) return;
+    if (idx >= urls.length) {
+      resetLabel();
+      return;
+    }
+    phoneAudio.onended = () => next();
+    phoneAudio.onerror = () => {
+      if (seq === phoneAudioSeq) {
+        speakOnPhoneFallback(fallbackText);
+        resetLabel();
+      }
+    };
+    phoneAudio.src = urls[idx++];
+    phoneAudio.currentTime = 0;
+    const p = phoneAudio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        if (seq === phoneAudioSeq) {
+          speakOnPhoneFallback(fallbackText);
+          resetLabel();
+        }
+      });
+    }
+  };
+  next();
+}
+
+btnWpHear.addEventListener('click', () => {
+  vibrate(18);
+  const ch = lastHud?.challenge;
+  if (ch) {
+    playChallengeAudioOnPhone(ch);
+  }
+  sendWs({ type: 'word_input', kind: 'hear' });
+});
 btnWpSkip.addEventListener('click', () => sendWs({ type: 'word_input', kind: 'skip_preview' }));
 btnWpUndo.addEventListener('click', () => sendWs({ type: 'word_input', kind: 'undo' }));
 btnWpHint.addEventListener('click', () => sendWs({ type: 'word_input', kind: 'hint' }));
@@ -318,6 +392,15 @@ function applyHud(hud: GameHudSync): void {
     renderWordPad(hud.challenge);
   } else {
     lastWpKey = '';
+    phoneAudioSeq += 1;
+    btnWpHear.textContent = '🔊 HEAR';
+    if (phoneAudio) {
+      try {
+        phoneAudio.pause();
+      } catch {
+        // ignore
+      }
+    }
   }
 }
 
