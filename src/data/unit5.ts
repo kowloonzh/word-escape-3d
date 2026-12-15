@@ -16,6 +16,10 @@ export interface UnitWord {
   blankAnswer: string;
   /** Distractors for Stage 1 & Stage 2 */
   distractors: [string, string];
+  /** Simple Grade 3-5 usage tip shown if child picks a wrong distractor */
+  usageTip: string;
+  /** Letter positions after which to draw a syllable dot in spelling slots (e.g. [3] for pan·da) */
+  syllableBreaks?: number[];
 }
 
 export interface UnitSentence {
@@ -43,7 +47,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'We will see the pandas in Chengdu.',
     blankSentence: 'We will see the ______s in Chengdu.',
     blankAnswer: 'panda',
-    distractors: ['plane', 'plan']
+    distractors: ['plane', 'plan'],
+    usageTip: 'Tip: "panda" is the cute black-and-white bear! "plane" flies in the sky.',
+    syllableBreaks: [3]
   },
   {
     id: 'chengdu',
@@ -58,7 +64,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'We will see the pandas in Chengdu.',
     blankSentence: 'We will see the pandas in ______.',
     blankAnswer: 'Chengdu',
-    distractors: ['Beijing', 'London']
+    distractors: ['Beijing', 'London'],
+    usageTip: 'Tip: Pandas live in Chengdu! Look at the Lesson 15 city name.',
+    syllableBreaks: [5]
   },
   {
     id: 'plane',
@@ -73,7 +81,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'Are we going there by plane?',
     blankSentence: 'Are we going there by ______?',
     blankAnswer: 'plane',
-    distractors: ['plan', 'train']
+    distractors: ['plan', 'train'],
+    usageTip: 'Tip: "by plane" = fly in the sky! ("plan" has no "e" and means a trip idea.)',
+    syllableBreaks: [2]
   },
   {
     id: 'there',
@@ -88,13 +98,15 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'Are we going there by plane?',
     blankSentence: 'Are we going ______ by plane?',
     blankAnswer: 'there',
-    distractors: ['here', 'where']
+    distractors: ['here', 'where'],
+    usageTip: 'Tip: "going there" means going to that far city (Chengdu), not "here"!',
+    syllableBreaks: [2]
   },
   {
     id: 'trip',
     en: 'trip',
     spellTarget: 'trip',
-    syllables: 't · r · i · p',
+    syllables: 'tr · ip',
     phonetic: '/trɪp/',
     emoji: '🎒',
     imageUrl: '/art/scene-trip.jpg',
@@ -103,7 +115,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'We will have a one-day trip around Chengdu.',
     blankSentence: 'We will have a one-day ______ around Chengdu.',
     blankAnswer: 'trip',
-    distractors: ['train', 'plan']
+    distractors: ['train', 'plan'],
+    usageTip: 'Tip: "have a one-day trip" = go out and play for one day!',
+    syllableBreaks: [2]
   },
   {
     id: 'around',
@@ -118,7 +132,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'We will have a one-day trip around Chengdu.',
     blankSentence: 'We will have a one-day trip ______ Chengdu.',
     blankAnswer: 'around',
-    distractors: ['about', 'under']
+    distractors: ['about', 'under'],
+    usageTip: 'Tip: "around Chengdu" = visiting different places all over the city!',
+    syllableBreaks: [1]
   },
   {
     id: 'travel',
@@ -133,13 +149,15 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'What a nice travel plan!',
     blankSentence: 'What a nice ______ plan!',
     blankAnswer: 'travel',
-    distractors: ['train', 'table']
+    distractors: ['train', 'table'],
+    usageTip: 'Tip: "travel plan" = a plan to travel and visit fun places!',
+    syllableBreaks: [3]
   },
   {
     id: 'plan',
     en: 'plan',
     spellTarget: 'plan',
-    syllables: 'p · l · a · n',
+    syllables: 'pl · an',
     phonetic: '/plæn/',
     emoji: '📝',
     imageUrl: '/art/scene-plan.jpg',
@@ -148,7 +166,9 @@ export const UNIT5_WORDS: UnitWord[] = [
     exampleSentence: 'What a nice travel plan!',
     blankSentence: 'What a nice travel ______!',
     blankAnswer: 'plan',
-    distractors: ['plane', 'panda']
+    distractors: ['plane', 'panda'],
+    usageTip: 'Tip: "travel plan" = your trip list (no "e" at the end — "plane" flies!).',
+    syllableBreaks: [2]
   }
 ];
 

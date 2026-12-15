@@ -195,10 +195,6 @@ document.getElementById('btn-p2-energy')!.addEventListener('click', () => {
   vibrate(30);
   sendWs({ type: 'ctrl_action', slot: 2, action: 'send_energy' });
 });
-document.getElementById('btn-p2-coins')!.addEventListener('click', () => {
-  vibrate(30);
-  sendWs({ type: 'ctrl_action', slot: 2, action: 'boost_coins' });
-});
 
 // Word Pad controls + Direct Phone MP3/TTS Audio Playback (100% reliable on iOS/Android!)
 const btnWpHear = document.getElementById('btn-wp-hear')!;
@@ -312,7 +308,7 @@ function renderWordPad(ch: WordChallengePayload): void {
     wpPreview.textContent = ch.sentenceDisplay || ch.clue;
   }
 
-  const key = `${ch.challengeId}|${ch.previewActive}|${ch.options.join('|')}`;
+  const key = `${ch.challengeId}|${ch.verifyStep}|${ch.previewActive}|${ch.options.join('|')}`;
   if (key !== lastWpKey) {
     lastWpKey = key;
     wpGrid.innerHTML = '';
@@ -337,7 +333,7 @@ function renderWordPad(ch: WordChallengePayload): void {
 
 function applyHud(hud: GameHudSync): void {
   lastHud = hud;
-  ctrlVitals.textContent = `⚡${hud.energy}/${hud.maxEnergy} · 🕳️${hud.tunnelPercent}% · 🪙${hud.coins}`;
+  ctrlVitals.textContent = `⚡${hud.energy}/${hud.maxEnergy} · 🖼️${hud.cluesSolved}/${hud.cluesTotal} · 🕳️${hud.tunnelPercent}%`;
   guardStrip.className = `guard-strip ${hud.guardStatus}`;
   if (hud.guardStatus === 'safe') guardStrip.textContent = `🟢 GUARD SAFE (${hud.guardDistance}m)`;
   else if (hud.guardStatus === 'coming') guardStrip.textContent = `🟡 GUARD COMING! HIDE RUG!`;

@@ -205,10 +205,10 @@ export function createChengduPosterTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 17px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('1. Get Spoon under BED', 28, 128);
-    ctx.fillText('2. Lift PANDA RUG & DIG', 28, 158);
-    ctx.fillText('3. Read 4 WALL CLUES', 28, 188);
-    ctx.fillText('4. Buy PLANE PASS & FLY!', 28, 218);
+    ctx.fillText('1. Check 4 WALL PHOTOS', 28, 128);
+    ctx.fillText('2. Open SAFE -> Plane Pass', 28, 158);
+    ctx.fillText('3. Dig & Upgrade at DESK', 28, 188);
+    ctx.fillText('4. Fly THERE by PLANE!', 28, 218);
   });
 }
 
@@ -216,18 +216,18 @@ export function createTradeDeskSignTexture(): THREE.CanvasTexture {
   return makeCanvasTexture(384, 140, (ctx, w, h) => {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#fbbf24';
+    ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 7;
     ctx.strokeRect(6, 6, w - 12, h - 12);
 
     ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.font = 'bold 30px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('TRAVEL PLAN DESK', w / 2, 54);
+    ctx.fillText('FREE TOOL DESK', w / 2, 54);
 
-    ctx.fillStyle = '#67e8f9';
+    ctx.fillStyle = '#86efac';
     ctx.font = 'bold 19px system-ui, sans-serif';
-    ctx.fillText('✈ Trade Loot · Get Plane Pass!', w / 2, 100);
+    ctx.fillText('⚡ Learn English -> Upgrade!', w / 2, 100);
   });
 }
 

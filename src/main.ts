@@ -10,6 +10,7 @@ import {
   EscapeWorld3D,
   TOOLS,
   TUNNEL_CHAPTERS,
+  WALL_CLUES,
   type EscapeState,
   type WallClueDef
 } from './game/escapeWorld.js';
@@ -34,8 +35,9 @@ const hudEnergyText = document.getElementById('hud-energy-text')!;
 const hudClock = document.getElementById('hud-clock')!;
 const hudTunnel = document.getElementById('hud-tunnel')!;
 const hudGuard = document.getElementById('hud-guard')!;
-const hudCoins = document.getElementById('hud-coins')!;
-const hudBag = document.getElementById('hud-bag')!;
+const hudClues = document.getElementById('hud-clues')!;
+const hudPass = document.getElementById('hud-pass')!;
+const hudPassPill = document.getElementById('hud-pass-pill')!;
 const hudTool = document.getElementById('hud-tool')!;
 const crosshairDot = document.getElementById('crosshair-dot')!;
 const interactCallout = document.getElementById('interact-callout')!;
@@ -54,10 +56,12 @@ const gStep4 = document.getElementById('gstep-4')!;
 
 // Wall Clue Modal elements
 const clueLessonBadge = document.getElementById('clue-lesson-badge')!;
+const clueStatusBadge = document.getElementById('clue-status-badge')!;
 const clueImg = document.getElementById('clue-img') as HTMLImageElement;
 const clueWordsRow = document.getElementById('clue-words-row')!;
 const clueSentence = document.getElementById('clue-sentence')!;
 const clueTip = document.getElementById('clue-tip')!;
+const btnClueDone = document.getElementById('btn-clue-done')!;
 
 // QR / Pairing elements
 const titleQrSvg = document.getElementById('title-qr-svg')!;
@@ -101,17 +105,11 @@ const btnWmUndo = document.getElementById('btn-wm-undo')!;
 const btnWmHint = document.getElementById('btn-wm-hint')!;
 const wmFootTip = document.getElementById('wm-foot-tip')!;
 
-// Shop elements
-const shopWantedBar = document.getElementById('shop-wanted-bar')!;
-const shopBagSummary = document.getElementById('shop-bag-summary')!;
-const shopBagChips = document.getElementById('shop-bag-chips')!;
+// Ultra-clean Free Tool Desk elements
+const shopToolIcon = document.getElementById('shop-tool-icon')!;
 const shopToolTitle = document.getElementById('shop-tool-title')!;
 const shopToolDesc = document.getElementById('shop-tool-desc')!;
-const btnBuyTool = document.getElementById('btn-buy-tool') as HTMLButtonElement;
 const btnFreeTool = document.getElementById('btn-free-tool') as HTMLButtonElement;
-const btnBuyPass = document.getElementById('btn-buy-pass') as HTMLButtonElement;
-const shopBagDesc = document.getElementById('shop-bag-desc')!;
-const shopPassDesc = document.getElementById('shop-pass-desc')!;
 
 const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
 
@@ -192,10 +190,19 @@ function openWordBoost(rewardType: BoostRewardType, label: string, forcedWordId?
 function openWallClue(clue: WallClueDef): void {
   activeClue = clue;
   clueOpenedAt = performance.now();
-  clueLessonBadge.textContent = `🖼️ ${clue.lesson.toUpperCase()} WALL PHOTO CLUE`;
+  const alreadyVerified = Boolean(world?.state.verifiedClues.includes(clue.id));
+
+  clueLessonBadge.textContent = `🖼️ ${clue.lesson.toUpperCase()} WALL PHOTO`;
+  clueStatusBadge.textContent = alreadyVerified
+    ? '✅ VERIFIED CLUE · REVIEW MODE'
+    : '⏸️ STUDY FIRST → 2-STEP CHECK';
+  clueStatusBadge.className = alreadyVerified ? 'badge green' : 'badge cyan';
   clueImg.src = clue.imageUrl;
   clueSentence.textContent = `“${clue.sentence}”`;
-  clueTip.textContent = clue.tip;
+  clueTip.textContent = alreadyVerified
+    ? '✓ You already verified this clue! Tap any word to listen again.'
+    : `${clue.tip} · Tap both words, then click Check Clue!`;
+  btnClueDone.textContent = alreadyVerified ? '✓ BACK TO ROOM' : '⚡ CHECK CLUE (2 STEPS) →';
 
   clueWordsRow.innerHTML = '';
   for (const wid of clue.wordIds) {
@@ -213,6 +220,21 @@ function openWallClue(clue: WallClueDef): void {
 
   screenClue.classList.remove('hidden');
   speech.speak(clue.sentence, 0.82);
+  syncHudToPhones();
+}
+
+function startActiveClueVerification(): void {
+  if (!activeClue || !world) return;
+  const clue = activeClue;
+  const alreadyVerified = world.state.verifiedClues.includes(clue.id);
+  if (alreadyVerified) {
+    closeWallClue(true);
+    return;
+  }
+  activeClue = null;
+  screenClue.classList.add('hidden');
+  world.setScreen('word_boost');
+  wordEngine.startClueVerify(clue.id, clue.wordIds, `🖼️ VERIFY ${clue.lesson.toUpperCase()} CLUE!`);
   syncHudToPhones();
 }
 
@@ -285,14 +307,15 @@ const wordEngine = new ProgressiveWordEngine(
     renderWordModal(payload);
     syncHudToPhones();
   },
-  (rewardType, wordEn) => {
+  (rewardType, wordEn, clueId) => {
     if (rewardType === 'escape_guard') {
       bustedPending = false;
     }
     screenBusted.classList.add('hidden');
     screenShop.classList.add('hidden');
+    screenClue.classList.add('hidden');
     if (world) {
-      world.applyWordReward(rewardType, wordEn);
+      world.applyWordReward(rewardType, wordEn, clueId);
     }
     refreshMasteryUI();
     syncHudToPhones([40, 40, 90]);
@@ -366,11 +389,12 @@ function renderHud(st: EscapeState): void {
   hudClock.textContent = `DAY ${st.day} · ${world ? world.getClockText() : '09:00'}`;
   const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
   hudTunnel.textContent = `🕳️ ${Math.floor(st.tunnelPercent)}% · ${TUNNEL_CHAPTERS[chapIdx].shortName}`;
-  hudCoins.textContent = String(st.coins);
-  hudBag.textContent = `${st.bag.length}/${st.bagMax}`;
+  hudClues.innerHTML = `🖼️ Clues <strong>${st.verifiedClues.length}/${WALL_CLUES.length}</strong>`;
+  hudPass.innerHTML = st.hasFlightPass ? `✈️ Pass <strong>✓</strong>` : `✈️ Pass <strong>🔒</strong>`;
+  hudPassPill.classList.toggle('unlocked', st.hasFlightPass);
 
   const tool = TOOLS[st.toolLevel];
-  hudTool.textContent = st.toolStowed ? `🫥 ${tool.name} (Hidden)` : `⛏️ ${tool.name} (Lv.${st.toolLevel})`;
+  hudTool.textContent = st.toolStowed ? `🫥 ${tool.name} (Hidden)` : `${tool.emoji} ${tool.name} (Lv.${st.toolLevel})`;
 
   hudGuard.className = `guard-pill ${st.guardStatus}`;
   if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 GUARD SAFE (${st.guardDistance}m)`;
@@ -382,8 +406,12 @@ function renderHud(st: EscapeState): void {
   interactCallout.classList.toggle('hidden', !st.interactPrompt || st.screen !== 'playing');
   if (st.interactPrompt) interactCallout.textContent = st.interactPrompt;
 
+  const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
   const showCrit =
-    st.screen === 'playing' && st.interactTarget === 'tunnel' && st.tunnelPercent < 100 && st.toolLevel > 0;
+    st.screen === 'playing' &&
+    st.interactTarget === 'tunnel' &&
+    st.tunnelPercent < 100 &&
+    st.toolLevel >= curLayer + 1;
   critBarWrap.classList.toggle('hidden', !showCrit);
   if (showCrit) critNeedle.style.left = `${st.digCritPhase * 100}%`;
 
@@ -402,39 +430,43 @@ function renderHud(st: EscapeState): void {
     dialogueBanner.style.borderColor = st.dialogueAccent;
   }
 
-  // Always-visible 4-step Escape Roadmap & exact next action
-  const s1Done = st.toolLevel > 0;
-  const s2Done = st.tunnelPercent >= 100;
-  const s3Done = st.hasFlightPass;
+  // Always-visible 4-Link Interlocked Escape Roadmap
+  const cluesCount = st.verifiedClues.length;
+  const s1Done = cluesCount >= WALL_CLUES.length;
+  const s2Done = st.hasFlightPass;
+  const s3Done = st.tunnelPercent >= 100;
   const readyExit = s1Done && s2Done && s3Done;
 
   gStep1.className = s1Done ? 'gstep done' : 'gstep active';
-  gStep1.textContent = s1Done ? '✓ 1. Spoon' : '1. Spoon';
+  gStep1.textContent = s1Done ? '✓ 1. Photos 4/4' : `1. Photos ${cluesCount}/4`;
   gStep2.className = s2Done ? 'gstep done' : s1Done ? 'gstep active' : 'gstep';
-  gStep2.textContent = s2Done ? '✓ 2. Dig 100%' : `2. Dig ${Math.floor(st.tunnelPercent)}%`;
+  gStep2.textContent = s2Done ? '✓ 2. Safe Pass' : '2. Safe Pass';
   gStep3.className = s3Done ? 'gstep done' : s2Done ? 'gstep active' : 'gstep';
-  gStep3.textContent = s3Done ? '✓ 3. Plane Pass' : '3. Plane Pass';
+  gStep3.textContent = s3Done ? '✓ 3. Dig 100%' : `3. Dig ${Math.floor(st.tunnelPercent)}%`;
   gStep4.className = readyExit ? 'gstep active' : 'gstep';
   gStep4.textContent = '4. Fly Out!';
   goalCard.classList.toggle('ready-exit', readyExit);
 
-  if (!s1Done) {
-    goalNow.textContent = '👉 Look LEFT at the Bed → Press [F] to get Small Spoon!';
+  const nextClue = WALL_CLUES.find((c) => !st.verifiedClues.includes(c.id));
+  const needUpgrade = st.toolLevel > 0 && !s3Done && st.toolLevel < curLayer + 1;
+
+  if (nextClue) {
+    goalNow.textContent = `🖼️ Follow the BLUE beacon → Check ${nextClue.lesson} Wall Photo (${cluesCount}/4)!`;
+  } else if (!s2Done) {
+    goalNow.textContent = '🔐 Follow the GOLD beacon (Right Back) → Open Wall Safe for ✈️ Plane Pass!';
+  } else if (st.toolLevel === 0) {
+    goalNow.textContent = '🛏️ Look LEFT at the Bed → Click / [F] to get your Small Spoon!';
+  } else if (needUpgrade) {
+    const nextTool = TOOLS[curLayer + 1];
+    goalNow.textContent = `🛠️ Hard layer! Click TOOL DESK (Right) → Learn 1 word for FREE ${nextTool.name}!`;
   } else if (readyExit) {
     goalNow.textContent = st.rugOpen
-      ? '🚀 Look at the glowing GREEN tunnel → Press [F] to FLY TO CHENGDU!'
-      : '🧶 Press [R] to open the Panda Rug, then press [F] on the tunnel to ESCAPE!';
-  } else if (s2Done && !s3Done) {
-    goalNow.textContent =
-      st.coins >= 60
-        ? '✈️ Look RIGHT at Trade Desk → Press [F] & buy Chengdu Plane Pass (60 🪙)!'
-        : `🪙 Need 60 Coins for Plane Pass (${st.coins}/60): Sell at Desk (RIGHT) or click "+ FREE"!`;
-  } else if (st.bag.length >= st.bagMax) {
-    goalNow.textContent = '🎒 Bag FULL! Look RIGHT at Trade Desk → Press [F] to sell items!';
+      ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
+      : '🧶 Press [R] to open the Panda Rug, then click the green tunnel to ESCAPE!';
   } else if (!st.rugOpen) {
-    goalNow.textContent = '🧶 Walk to the Panda Rug on the floor → Press [R] to lift it!';
+    goalNow.textContent = '🧶 Click the Panda Rug (or press [R]) to open the secret hole!';
   } else {
-    goalNow.textContent = `⛏️ Aim at the open hole → Click / [F] to DIG! (${Math.floor(st.tunnelPercent)}% / 100%)`;
+    goalNow.textContent = `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% / 100%)`;
   }
 }
 
@@ -449,13 +481,16 @@ function renderWordModal(p: WordChallengePayload | null): void {
   wordModal.classList.toggle('solved', Boolean(p.solved));
 
   wmRewardBadge.textContent = p.rewardLabel;
-  const stageLabels: Record<number, string> = {
-    1: 'STAGE 1/4 · FIRST MEET',
-    2: 'STAGE 2/4 · SCENE CONTEXT',
-    3: 'STAGE 3/4 · ACTIVE SPELL',
-    4: 'STAGE 4/4 · MASTER & SPEAK'
-  };
-  wmStageBadge.textContent = p.solved ? '✓ AWESOME! REWARD UNLOCKED!' : stageLabels[p.stage] || 'UNIT 5 BOOST';
+  if (p.solved) {
+    wmStageBadge.textContent = '✓ AWESOME! UNLOCKED!';
+  } else if (p.verifyNotice) {
+    wmStageBadge.textContent = '✓ STEP 1/2 CLEAR!';
+  } else if (p.verifyTotal === 2) {
+    wmStageBadge.textContent =
+      p.verifyStep === 1 ? 'CHECK 1 / 2 · MEANING' : 'CHECK 2 / 2 · SPELLING';
+  } else {
+    wmStageBadge.textContent = 'SENTENCE CHALLENGE';
+  }
   if (wmSceneImg.getAttribute('src') !== p.imageUrl) wmSceneImg.src = p.imageUrl;
   wmLessonTag.textContent = `${p.emoji} ${p.lesson}`;
 
@@ -471,7 +506,11 @@ function renderWordModal(p: WordChallengePayload | null): void {
     return;
   }
 
-  wmPrompt.textContent = p.solved ? `✓ GREAT JOB! "${p.en}"` : p.prompt;
+  wmPrompt.textContent = p.solved
+    ? `✓ GREAT JOB! "${p.en}"`
+    : p.verifyNotice
+      ? p.verifyNotice
+      : p.prompt;
   const showSentenceBox = Boolean(p.sentenceDisplay) || Boolean(p.solved && p.exampleSentence);
   wmSentence.classList.toggle('hidden', !showSentenceBox);
   if (showSentenceBox) {
@@ -487,7 +526,14 @@ function renderWordModal(p: WordChallengePayload | null): void {
   if (isSpell || isSentence) {
     wmSlots.innerHTML = '';
     const len = p.targetLength || 0;
+    const breaks = new Set(p.syllableBreaks || []);
     for (let i = 0; i < len; i++) {
+      if (isSpell && breaks.has(i)) {
+        const dot = document.createElement('div');
+        dot.className = 'wm-syllable-dot';
+        dot.textContent = '·';
+        wmSlots.appendChild(dot);
+      }
       const div = document.createElement('div');
       if (isSpell) {
         const ch = p.typedLetters?.[i];
@@ -514,7 +560,7 @@ function renderWordModal(p: WordChallengePayload | null): void {
     ? 'Type A-Z on your keyboard or click the letter buttons!'
     : 'Click an option or press 1-6 on your keyboard!';
 
-  const key = `${p.challengeId}|${p.previewActive}|${p.options.join('|')}`;
+  const key = `${p.challengeId}|${p.verifyStep}|${p.previewActive}|${p.options.join('|')}`;
   if (key !== lastOptionsKey) {
     lastOptionsKey = key;
     wmOptions.innerHTML = '';
@@ -528,65 +574,37 @@ function renderWordModal(p: WordChallengePayload | null): void {
   }
   const btns = wmOptions.querySelectorAll<HTMLButtonElement>('.wm-opt-btn');
   btns.forEach((btn, idx) => {
-    btn.disabled = Boolean(p.solved) || (isSentence && Boolean(p.selectedIndices?.includes(idx)));
+    btn.disabled =
+      Boolean(p.solved) ||
+      Boolean(p.verifyNotice) ||
+      (isSentence && Boolean(p.selectedIndices?.includes(idx)));
   });
 }
 
 function renderShop(): void {
   if (!world) return;
   const st = world.state;
-  const wantedWord = UNIT5_WORDS.find((w) => w.id === st.wantedWordId);
-  if (wantedWord) {
-    shopWantedBar.innerHTML = `⭐ WANTED TODAY: <strong>${wantedWord.emoji} ${wantedWord.en}</strong> (2× COINS!) · “${wantedWord.exampleSentence}”`;
-  }
-
-  const totalLoot = st.bag.reduce((s, x) => s + (x.wordId === st.wantedWordId ? x.value * 2 : x.value), 0);
-  shopBagSummary.textContent =
-    st.bag.length > 0
-      ? `🎒 Bag (${st.bag.length}/${st.bagMax}) · Total Value = ${totalLoot} 🪙`
-      : `🎒 Bag is empty (0/${st.bagMax}). Dig under the Panda Rug to find Unit 5 items!`;
-
-  shopBagChips.innerHTML = '';
-  for (const item of st.bag) {
-    const isWanted = item.wordId === st.wantedWordId;
-    const chip = document.createElement('span');
-    chip.className = isWanted ? 'bag-chip wanted' : 'bag-chip';
-    chip.textContent = `${item.emoji} ${item.name} [${item.wordEn}] · ${isWanted ? item.value * 2 : item.value}🪙${isWanted ? ' 2×' : ''}`;
-    shopBagChips.appendChild(chip);
-  }
-
   if (st.toolLevel === 0) {
-    shopToolTitle.textContent = '🛏️ Find Small Spoon First!';
-    shopToolDesc.textContent = 'Look under your Bed to grab the Small Spoon before buying new tools.';
-    btnBuyTool.textContent = 'LOCKED (CHECK BED)';
-    btnBuyTool.disabled = true;
+    shopToolIcon.textContent = '🛏️';
+    shopToolTitle.textContent = 'Find Small Spoon First!';
+    shopToolDesc.textContent = 'Look under your Bed on the left to grab the Small Spoon first.';
+    btnFreeTool.textContent = '🔒 CHECK UNDER THE BED FIRST';
     btnFreeTool.disabled = true;
   } else {
     const nextTool = TOOLS[st.toolLevel + 1];
     if (nextTool) {
-      shopToolTitle.textContent = `Upgrade: ${nextTool.name} (Lv.${nextTool.level})`;
+      shopToolIcon.textContent = nextTool.emoji;
+      shopToolTitle.textContent = `Next Tool: ${nextTool.name}`;
       shopToolDesc.textContent = nextTool.desc;
-      btnBuyTool.textContent = `🪙 BUY (${nextTool.price} Coins)`;
-      btnBuyTool.disabled = st.coins < nextTool.price;
+      btnFreeTool.textContent = `⚡ LEARN 1 WORD (2 STEPS) → GET ${nextTool.name.toUpperCase()} FREE!`;
       btnFreeTool.disabled = false;
     } else {
-      shopToolTitle.textContent = '⛏️ MAX TOOL: Super Laser Drill!';
-      shopToolDesc.textContent = 'You already have the fastest digging drill!';
-      btnBuyTool.textContent = '✓ MAX LEVEL';
-      btnBuyTool.disabled = true;
+      shopToolIcon.textContent = '⚡';
+      shopToolTitle.textContent = 'MAX TOOL: Super Laser Drill!';
+      shopToolDesc.textContent = 'You already unlocked the strongest drill! Go dig to 100%!';
+      btnFreeTool.textContent = '✓ ALL TOOLS UNLOCKED';
       btnFreeTool.disabled = true;
     }
-  }
-
-  shopBagDesc.textContent = `Now holds ${st.bagMax} items. Build 1 Unit 5 sentence for +5 FREE slots!`;
-  if (st.hasFlightPass) {
-    shopPassDesc.textContent = '✓ Chengdu Plane Pass ready! Dig to 100% and fly there!';
-    btnBuyPass.textContent = '✓ OWNED';
-    btnBuyPass.disabled = true;
-  } else {
-    shopPassDesc.textContent = 'Buy this pass so you can fly to Chengdu when Tunnel hits 100%!';
-    btnBuyPass.textContent = `🪙 BUY PASS (60 Coins)`;
-    btnBuyPass.disabled = st.coins < 60;
   }
 }
 
@@ -660,9 +678,8 @@ function syncHudToPhones(vibrate?: number | number[]): void {
     clockText: world.getClockText(),
     energy: Math.floor(st.energy),
     maxEnergy: st.maxEnergy,
-    coins: st.coins,
-    bagCount: st.bag.length,
-    bagMax: st.bagMax,
+    cluesSolved: st.verifiedClues.length,
+    cluesTotal: WALL_CLUES.length,
     tunnelPercent: Math.floor(st.tunnelPercent),
     toolLevel: st.toolLevel,
     toolName: TOOLS[st.toolLevel].name,
@@ -739,15 +756,9 @@ document.getElementById('btn-wb-close')!.addEventListener('click', () => {
   screenWordBook.classList.add('hidden');
 });
 
-// HUD Boost Buttons
+// HUD Boost Button
 document.getElementById('btn-boost-energy')!.addEventListener('click', () => {
-  if (world?.state.screen === 'playing') openWordBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
-});
-document.getElementById('btn-boost-coins')!.addEventListener('click', () => {
-  if (world?.state.screen === 'playing') openWordBoost('coins', '🪙 +35 FREE COINS!');
-});
-document.getElementById('btn-boost-bag')!.addEventListener('click', () => {
-  if (world?.state.screen === 'playing') openWordBoost('bag', '🎒 +5 BACKPACK SLOTS (1 SENTENCE)');
+  if (world?.state.screen === 'playing') openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
 });
 
 document.getElementById('btn-quick-rug')!.addEventListener('click', () => world?.toggleRugQuick());
@@ -767,43 +778,23 @@ document.getElementById('btn-shop-close')!.addEventListener('click', () => close
 
 // Wall Clue Controls
 document.getElementById('btn-clue-close')!.addEventListener('click', () => closeWallClue(true));
-document.getElementById('btn-clue-done')!.addEventListener('click', () => closeWallClue(true));
+btnClueDone.addEventListener('click', () => startActiveClueVerification());
 document.getElementById('btn-clue-hear')!.addEventListener('click', () => {
   if (activeClue) speech.speak(activeClue.sentence, 0.8);
 });
-document.getElementById('btn-shop-sell')!.addEventListener('click', () => {
-  world?.sellAllLoot();
-  renderShop();
-});
-btnBuyTool.addEventListener('click', () => {
-  world?.buyToolUpgrade();
-  renderShop();
-});
 btnFreeTool.addEventListener('click', () => {
   if (world && world.state.toolLevel >= 1 && world.state.toolLevel < TOOLS.length - 1) {
-    openWordBoost('tool_boost', '⛏️ FREE TOOL UPGRADE!');
+    const next = TOOLS[world.state.toolLevel + 1];
+    openWordBoost('tool_boost', `⛏️ FREE ${next.name.toUpperCase()} (2-STEP CHECK)`);
   }
 });
-document.getElementById('btn-free-bag')!.addEventListener('click', () => {
-  openWordBoost('bag', '🎒 +5 FREE BACKPACK SLOTS!');
-});
-btnBuyPass.addEventListener('click', () => {
-  const bought = world?.buyFlightPass();
-  renderShop();
-  if (bought && world && world.state.tunnelPercent >= 100) {
-    closeShopModal(true);
-    world.showToast('🚀 Plane Pass READY! Open Rug [R] & press [F] on the green tunnel to ESCAPE!', '#4ade80', 6.0);
-  }
+document.getElementById('btn-shop-energy')!.addEventListener('click', () => {
+  if (world) openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
 });
 
-// Guard Busted Controls
+// Guard Busted Controls (Zero Coins — 2-Step Learning Revive!)
 document.getElementById('btn-busted-word')!.addEventListener('click', () => {
-  openWordBoost('escape_guard', '😎 DISTRACT GUARD & ESCAPE FREE!');
-});
-document.getElementById('btn-busted-fine')!.addEventListener('click', () => {
-  bustedPending = false;
-  screenBusted.classList.add('hidden');
-  world?.payGuardFine();
+  openWordBoost('escape_guard', '😎 PASS 2-STEP WORD CHECK → CONTINUE FREE!');
 });
 
 // Utility Controls
@@ -906,12 +897,10 @@ function connectHostWs(): void {
         if (msg.action === 'interact') world.triggerPrimaryInteract();
         else if (msg.action === 'rug') world.toggleRugQuick();
         else if (msg.action === 'stow') world.toggleStowTool();
-        else if (msg.action === 'boost_energy') openWordBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
-        else if (msg.action === 'boost_coins') openWordBoost('coins', '🪙 +35 FREE COINS!');
+        else if (msg.action === 'boost_energy') openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
       } else if (slot === 2) {
-        if (msg.action === 'distract_guard') openWordBoost('distract_guard', '📢 P2 DISTRACT GUARD (+10s SAFE!)');
+        if (msg.action === 'distract_guard') openWordBoost('distract_guard', '📢 P2 DISTRACT GUARD (+14s SAFE!)');
         else if (msg.action === 'send_energy') openWordBoost('energy', '⚡ P2 SEND FULL ENERGY TO P1!');
-        else if (msg.action === 'boost_coins') openWordBoost('coins', '🪙 P2 SEND +35 COINS TO P1!');
       }
       return;
     }

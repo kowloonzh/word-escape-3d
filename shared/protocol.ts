@@ -4,12 +4,11 @@ export type WordStage = 1 | 2 | 3 | 4;
 
 export type BoostRewardType =
   | 'energy'
-  | 'coins'
   | 'safe'
-  | 'bag'
   | 'tool_boost'
   | 'escape_guard'
   | 'distract_guard'
+  | 'clue_verify'
   | 'final_escape';
 
 export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'clue' | 'busted' | 'victory';
@@ -34,6 +33,7 @@ export interface WordChallengePayload {
   sentenceDisplay?: string;
   options: string[];
   typedLetters?: string[];
+  syllableBreaks?: number[];
   selectedIndices?: number[];
   targetLength?: number;
   canSpeakMic?: boolean;
@@ -42,6 +42,10 @@ export interface WordChallengePayload {
   errorFlash?: boolean;
   solved?: boolean;
   hintText?: string;
+  /** Two-layer verification step indicator (e.g., Layer 1/2 Meaning -> Layer 2/2 Spelling) */
+  verifyStep?: 1 | 2;
+  verifyTotal?: 1 | 2;
+  verifyNotice?: string;
   /** Pre-generated neural English MP3 clip(s) for direct phone & host playback */
   audioUrls?: string[];
 }
@@ -53,9 +57,8 @@ export interface GameHudSync {
   clockText: string;
   energy: number;
   maxEnergy: number;
-  coins: number;
-  bagCount: number;
-  bagMax: number;
+  cluesSolved: number;
+  cluesTotal: number;
   tunnelPercent: number;
   toolLevel: number;
   toolName: string;
@@ -86,7 +89,6 @@ export interface ControllerActionMsg {
     | 'rug'
     | 'stow'
     | 'boost_energy'
-    | 'boost_coins'
     | 'distract_guard'
     | 'send_energy'
     | 'escape_guard'

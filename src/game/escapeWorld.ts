@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { BoostRewardType, GameScreen } from '../../shared/protocol.js';
-import { UNIT5_WORDS } from '../data/unit5.js';
 import { speech } from '../learning/wordEngine.js';
 import { sfx } from './sfx.js';
 import {
@@ -17,18 +16,19 @@ import {
 export interface ToolDef {
   level: number;
   name: string;
+  emoji: string;
   power: number;
   energyCost: number;
-  price: number;
   desc: string;
+  layerUnlock: string;
 }
 
 export const TOOLS: ToolDef[] = [
-  { level: 0, name: 'Empty Hands', power: 0, energyCost: 0, price: 0, desc: 'Find a small spoon under the bed!' },
-  { level: 1, name: 'Small Spoon', power: 5, energyCost: 5, price: 0, desc: 'Good for digging soft dirt (+5%)' },
-  { level: 2, name: 'Iron Shovel', power: 10, energyCost: 6, price: 35, desc: 'Fast digging for clay & roots (+10%)' },
-  { level: 3, name: 'Golden Pickaxe', power: 16, energyCost: 6, price: 75, desc: 'Breaks hard rock easily (+16%)' },
-  { level: 4, name: 'Super Laser Drill', power: 26, energyCost: 5, price: 130, desc: 'Fastest drill to reach Chengdu (+26%)' }
+  { level: 0, name: 'Empty Hands', emoji: '🖐️', power: 0, energyCost: 0, desc: 'Find a Small Spoon under the Bed!', layerUnlock: 'None' },
+  { level: 1, name: 'Small Spoon', emoji: '🥄', power: 6, energyCost: 5, desc: 'Digs Soft Dirt (0%–25%)', layerUnlock: 'Layer 1 · Soft Dirt' },
+  { level: 2, name: 'Iron Shovel', emoji: '⛏️', power: 9, energyCost: 6, desc: 'Breaks the Clay Layer (25%–50%)!', layerUnlock: 'Layer 2 · Clay Layer' },
+  { level: 3, name: 'Golden Pickaxe', emoji: '🪓', power: 12, energyCost: 6, desc: 'Smashes Hard Rock (50%–75%)!', layerUnlock: 'Layer 3 · Hard Rock' },
+  { level: 4, name: 'Super Laser Drill', emoji: '⚡', power: 16, energyCost: 5, desc: 'Cuts the Plane Gate (75%–100%)!', layerUnlock: 'Layer 4 · Plane Gate' }
 ];
 
 export interface LootItem {
@@ -107,7 +107,7 @@ export const TUNNEL_CHAPTERS = [
     shortName: 'L16: By Plane',
     layerName: 'Lesson 16 · Clay Layer',
     clearSpeaker: '✈️ Friend at Desk · Lesson 16',
-    clearLine: 'Layer 2 clear! "Are we going there by plane?" Buy the Plane Pass!',
+    clearLine: 'Layer 2 clear! "Are we going there by plane?" Upgrade your tool at the Desk!',
     clearSpeak: 'Are we going there by plane?'
   },
   {
@@ -236,24 +236,18 @@ const LOOT_TABLE: LootItem[][] = [
   ]
 ];
 
-const SAFE_WORD_POOL = ['panda', 'plane', 'trip', 'plan'];
-
 export interface EscapeState {
   screen: GameScreen;
   day: number;
   minutes: number;
   energy: number;
   maxEnergy: number;
-  coins: number;
-  bag: LootItem[];
-  bagMax: number;
+  verifiedClues: string[];
   tunnelPercent: number;
   toolLevel: number;
   toolStowed: boolean;
   rugOpen: boolean;
   safeCracked: boolean;
-  safeWordId: string;
-  wantedWordId: string;
   hasFlightPass: boolean;
   guardStatus: 'safe' | 'coming' | 'watching' | 'alert';
   guardDistance: number;
@@ -381,6 +375,7 @@ export class EscapeWorld3D {
   private exitBeamGroup = new THREE.Group();
   private goalBeacon = new THREE.Group();
   private goalBeaconMat!: THREE.MeshBasicMaterial;
+  private clueVerifiedFrames = new Map<string, THREE.LineSegments>();
   private ladderGroup = new THREE.Group();
   private dirtMound!: THREE.Mesh;
   private safeDoor!: THREE.Mesh;
@@ -400,7 +395,6 @@ export class EscapeWorld3D {
   private guardSpokeThisPass = false;
   private guardPassCount = 0;
   private unlockedLayer = 0;
-  private wantedCursor = 0;
 
   // 3D particles with reusable per-layer materials (zero per-dig GPU leak!)
   private dirtParticles: DirtParticle[] = [];
@@ -422,16 +416,12 @@ export class EscapeWorld3D {
     minutes: 9 * 60,
     energy: 50,
     maxEnergy: 50,
-    coins: 15,
-    bag: [],
-    bagMax: 5,
+    verifiedClues: [],
     tunnelPercent: 0,
     toolLevel: 0,
     toolStowed: false,
     rugOpen: false,
     safeCracked: false,
-    safeWordId: 'panda',
-    wantedWordId: 'panda',
     hasFlightPass: false,
     guardStatus: 'safe',
     guardDistance: 14,
@@ -643,13 +633,27 @@ export class EscapeWorld3D {
       );
       clueGroup.add(clueMesh);
       const clueOutline = this.addGlowOutline(clueGroup, [1.6, 1.22, 0.08], [0, 0, 0.02]);
+      // Persistent green border shown once this Wall Photo Clue passes 2-step verification!
+      const verifiedGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.56, 1.18, 0.04));
+      const verifiedMat = new THREE.LineBasicMaterial({ color: '#4ade80' });
+      const verifiedFrame = new THREE.LineSegments(verifiedGeo, verifiedMat);
+      verifiedFrame.position.set(0, 0, 0.015);
+      verifiedFrame.visible = false;
+      clueGroup.add(verifiedFrame);
+      this.clueVerifiedFrames.set(cp.clue.id, verifiedFrame);
+
       this.scene.add(clueGroup);
 
       this.interactables.push({
         id: cp.clue.id,
         hitMeshes: [clueMesh],
         outline: clueOutline,
-        getPrompt: () => `🖼️ [F / Click] Read ${cp.clue.lesson} Photo (${cp.clue.wordsLabel})`
+        getPrompt: () => {
+          const done = this.state.verifiedClues.includes(cp.clue.id);
+          return done
+            ? `✅ [F / Click] Review ${cp.clue.lesson} Photo (${cp.clue.wordsLabel})`
+            : `🖼️ [F / Click] Study & Check ${cp.clue.lesson} Clue (${cp.clue.wordsLabel})`;
+        }
       });
     }
 
@@ -802,12 +806,19 @@ export class EscapeWorld3D {
       getPrompt: () => {
         if (!this.state.rugOpen) return null;
         if (this.state.tunnelPercent >= 100) {
+          if (this.state.verifiedClues.length < WALL_CLUES.length) {
+            return `🖼️ Tunnel 100%! Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4)!`;
+          }
           return this.state.hasFlightPass
             ? '🚀 [F / Click] CRAWL OUT & FLY TO CHENGDU!'
-            : '✈️ Tunnel 100%! Look RIGHT at Trade Desk to buy Plane Pass (60 🪙)!';
+            : '🔐 Tunnel 100%! Open the Wall Safe (Right Back) to get the Plane Pass!';
         }
         if (this.state.toolLevel === 0) return '⚠️ Look LEFT at the Bed to get Small Spoon first!';
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+        const neededTool = layer + 1;
+        if (this.state.toolLevel < neededTool) {
+          return `🧱 Too hard! Go to TOOL DESK (Right) for FREE ${TOOLS[neededTool].name}!`;
+        }
         return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${TUNNEL_CHAPTERS[layer].layerName})`;
       }
     });
@@ -864,9 +875,11 @@ export class EscapeWorld3D {
       hitMeshes: [deskTop, lantern],
       outline: deskOutline,
       getPrompt: () => {
-        const wanted = UNIT5_WORDS.find((w) => w.id === this.state.wantedWordId);
-        const wantedTag = wanted ? ` · 2× Wanted: "${wanted.en}"` : '';
-        return `🛠️ [F / Click] TRAVEL PLAN DESK (${this.state.bag.length} items${wantedTag})`;
+        if (this.state.toolLevel === 0) return '🛠️ [F / Click] TOOL DESK (Get Small Spoon under Bed first!)';
+        const next = TOOLS[this.state.toolLevel + 1];
+        return next
+          ? `🛠️ [F / Click] FREE TOOL DESK → Unlock ${next.name} (Learn 1 Word!)`
+          : '🛠️ [F / Click] TOOL DESK (Max Tool: Super Laser Drill!)';
       }
     });
 
@@ -922,9 +935,11 @@ export class EscapeWorld3D {
       outline: safeOutline,
       getPrompt: () => {
         if (this.state.safeCracked) return null;
-        const w = UNIT5_WORDS.find((x) => x.id === this.state.safeWordId);
-        const clue = w ? w.blankSentence : 'Crack the Unit 5 Word Code!';
-        return `🔐 [F / Click] Safe Clue: "${clue}" (+50 Coins)`;
+        const done = this.state.verifiedClues.length;
+        if (done < WALL_CLUES.length) {
+          return `🔒 Wall Safe Locked! Check all 4 Wall Photos first (${done}/${WALL_CLUES.length})`;
+        }
+        return '🔐 [F / Click] Unlock Wall Safe → Get ✈️ Chengdu Plane Pass!';
       }
     });
   }
@@ -1249,35 +1264,30 @@ export class EscapeWorld3D {
     this.playerPos.set(0, 1.62, 1.35);
     this.yaw = 0.25;
     this.pitch = -0.14;
-    const safeWordId = SAFE_WORD_POOL[Math.floor(Math.random() * SAFE_WORD_POOL.length)];
-    this.wantedCursor = 0;
     this.unlockedLayer = 0;
+    for (const frame of this.clueVerifiedFrames.values()) frame.visible = false;
     this.state = {
       screen: 'playing',
       day: 1,
       minutes: 9 * 60,
       energy: 50,
       maxEnergy: 50,
-      coins: 15,
-      bag: [],
-      bagMax: 5,
+      verifiedClues: [],
       tunnelPercent: 0,
       toolLevel: 0,
       toolStowed: false,
       rugOpen: false,
       safeCracked: false,
-      safeWordId,
-      wantedWordId: UNIT5_WORDS[0].id,
       hasFlightPass: false,
       guardStatus: 'safe',
       guardDistance: 16,
       digCritPhase: 0,
       interactTarget: null,
       interactPrompt: null,
-      toastText: 'Step 1: Look left at the BED for your Small Spoon, or read the 4 Wall Photos!',
+      toastText: 'Step 1: Look at the 4 Wall Photos (follow the glowing beacon!) to collect clues!',
       toastColor: '#38bdf8',
       dialogueSpeaker: '🐼 Mission · Lesson 15',
-      dialogueText: 'Our Travel Plan: "We will see the pandas in Chengdu." Take your time!',
+      dialogueText: 'Check all 4 Wall Photos → Open Safe for Plane Pass → Dig 100% → Fly to Chengdu!',
       dialogueAccent: '#4ade80'
     };
     this.toastTimer = 5.5;
@@ -1327,7 +1337,11 @@ export class EscapeWorld3D {
     this.holeRimMesh.visible = this.state.rugOpen;
     this.holeHitCylinder.visible = this.state.rugOpen;
     this.ladderGroup.visible = hasHole && pct >= 35;
-    this.exitBeamGroup.visible = this.state.rugOpen && pct >= 100 && this.state.hasFlightPass;
+    this.exitBeamGroup.visible =
+      this.state.rugOpen &&
+      pct >= 100 &&
+      this.state.hasFlightPass &&
+      this.state.verifiedClues.length >= WALL_CLUES.length;
 
     const moundScale = Math.min(1.2, (pct / 100) * 1.15);
     this.dirtMound.scale.set(moundScale, moundScale, moundScale);
@@ -1397,11 +1411,19 @@ export class EscapeWorld3D {
 
     if (target === 'tunnel') {
       if (this.state.tunnelPercent >= 100) {
-        if (!this.state.hasFlightPass) {
-          this.showToast('Tunnel 100%! Buy the Chengdu Plane Pass at the Travel Plan Desk first!', '#fbbf24', 4.5);
+        if (this.state.verifiedClues.length < WALL_CLUES.length) {
+          this.showToast(
+            `Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4) to unlock the Safe!`,
+            '#fbbf24',
+            4.5
+          );
           return;
         }
-        this.callbacks.onTriggerWordBoost('final_escape', '✈️ SAY THE FINAL SENTENCE TO FLY TO CHENGDU!');
+        if (!this.state.hasFlightPass) {
+          this.showToast('Tunnel 100%! Unlock the Wall Safe (Right Back) to get the Chengdu Plane Pass!', '#fbbf24', 4.5);
+          return;
+        }
+        this.callbacks.onTriggerWordBoost('final_escape', '✈️ BUILD THE FINAL SENTENCE TO FLY TO CHENGDU!');
         return;
       }
       this.performDig();
@@ -1415,21 +1437,45 @@ export class EscapeWorld3D {
     }
 
     if (target === 'safe' && !this.state.safeCracked) {
-      // Do NOT crack safe or rotate door until the clue word challenge actually succeeds!
-      this.callbacks.onTriggerWordBoost(
-        'safe',
-        '🔐 SOLVE WALL SAFE CLUE (+50 COINS!)',
-        this.state.safeWordId
-      );
+      if (this.state.verifiedClues.length < WALL_CLUES.length) {
+        sfx.playError();
+        this.showToast(
+          `🔒 Safe Locked! Verify all 4 Wall Photos first (${this.state.verifiedClues.length}/${WALL_CLUES.length})!`,
+          '#fb923c',
+          4.5
+        );
+        return;
+      }
+      this.callbacks.onTriggerWordBoost('safe', '🔐 UNLOCK WALL SAFE → ✈️ CHENGDU PLANE PASS!');
       return;
     }
   }
 
   private performDig(): void {
     if (this.state.toolLevel === 0) {
-      this.showToast('Check under the BED to grab your starter tool first!', '#fbbf24', 2.2);
+      this.showToast('Look LEFT at the Bed to get your Small Spoon first!', '#fbbf24', 3.5);
       return;
     }
+    const prevPercent = this.state.tunnelPercent;
+    const layer = Math.min(3, Math.floor(prevPercent / 25));
+    const neededTool = layer + 1;
+    if (this.state.toolLevel < neededTool) {
+      sfx.playError();
+      const next = TOOLS[neededTool];
+      this.showToast(
+        `🧱 ${TUNNEL_CHAPTERS[layer].layerName} is too hard! Go to TOOL DESK (Right) for FREE ${next.name}!`,
+        '#fb923c',
+        5.0
+      );
+      this.showDialogue(
+        '🛠️ Need Stronger Tool!',
+        `Click the FREE TOOL DESK on the right and pass 1 English word check for ${next.name}!`,
+        '#fbbf24',
+        5.5
+      );
+      return;
+    }
+
     if (this.state.toolStowed) {
       this.state.toolStowed = false;
       this.refreshToolViewmodel();
@@ -1438,8 +1484,8 @@ export class EscapeWorld3D {
     const tool = TOOLS[this.state.toolLevel];
     if (this.state.energy < tool.energyCost) {
       sfx.playError();
-      this.showToast('Out of Energy! Complete 1 English Word for FREE FULL ENERGY!', '#fb923c', 2.5);
-      this.callbacks.onTriggerWordBoost('energy', '⚡ REFILL FULL ENERGY (50/50)');
+      this.showToast('Out of Energy! Pass 1 English Word Check for FREE FULL ENERGY!', '#fb923c', 3.5);
+      this.callbacks.onTriggerWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP WORD CHECK)');
       return;
     }
 
@@ -1449,12 +1495,7 @@ export class EscapeWorld3D {
     this.recoilOffset = 0.06;
 
     const isCrit = this.state.digCritPhase >= 0.34 && this.state.digCritPhase <= 0.66;
-    const prevPercent = this.state.tunnelPercent;
-    const layer = Math.min(3, Math.floor(prevPercent / 25));
-
-    const layerResist =
-      layer >= 2 && this.state.toolLevel < 3 ? 0.58 : layer >= 1 && this.state.toolLevel < 2 ? 0.72 : 1.0;
-    const rawGain = Math.max(3, Math.round(tool.power * layerResist * (isCrit ? 1.75 : 1)));
+    const rawGain = Math.max(4, Math.round(tool.power * (isCrit ? 1.7 : 1)));
     // Cap each dig at the next 25% lesson boundary so Lesson 15 -> 16 -> 17 -> 18 never get skipped!
     const nextMilestone = Math.min(100, (this.unlockedLayer + 1) * 25);
     const cappedTarget = prevPercent < nextMilestone ? Math.min(nextMilestone, prevPercent + rawGain) : prevPercent + rawGain;
@@ -1485,92 +1526,45 @@ export class EscapeWorld3D {
         sfx.playUpgrade();
         this.showDialogue(chap.clearSpeaker, chap.clearLine, '#fde047', 6.5);
         speech.speak(chap.clearSpeak, 0.82);
-        if (reachedTier === 4) {
-          this.showToast('🎉 TUNNEL 100%! Buy the Plane Pass & fly to Chengdu!', '#34d399', 5.5);
+        if (reachedTier < 4) {
+          const nextTool = TOOLS[reachedTier + 1];
+          if (nextTool && this.state.toolLevel < nextTool.level) {
+            this.showToast(
+              `🎉 Layer ${reachedTier} Clear! Visit TOOL DESK (Right) for FREE ${nextTool.name}!`,
+              '#34d399',
+              5.5
+            );
+          }
+        } else {
+          this.showToast(
+            this.state.hasFlightPass
+              ? '🚀 TUNNEL 100% & PLANE PASS READY! Click the green tunnel to FLY TO CHENGDU!'
+              : '🎉 TUNNEL 100%! Open the Wall Safe to get your Plane Pass!',
+            '#34d399',
+            5.5
+          );
         }
       }
     }
 
-    const findChance = isCrit ? 0.82 : 0.52;
-    if (Math.random() < findChance) {
-      if (this.state.bag.length < this.state.bagMax) {
-        const pool = LOOT_TABLE[layer];
-        const loot = pool[Math.floor(Math.random() * pool.length)];
-        this.state.bag.push(loot);
-        sfx.playTreasure();
-        const isWanted = loot.wordId === this.state.wantedWordId;
-        const wantedTag = isWanted ? ' · ⭐ 2× WANTED!' : '';
-        this.showToast(
-          `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${loot.emoji} ${loot.name} [${loot.wordEn}] (+${loot.value}🪙${wantedTag})`,
-          '#fde047',
-          4.6
-        );
-        if (!triggeredMilestone) {
-          this.showDialogue(`🔊 Word Found: "${loot.wordEn}"`, `“${loot.clueSentence}”`, '#67e8f9', 5.0);
-          speech.speakAmbient(loot.wordEn, 0.82, 1300);
-        }
-      } else {
-        this.showToast('🎒 Bag is FULL! Sell at the Travel Plan Desk or get +5 Bag Slots!', '#fb923c', 4.4);
-      }
+    // Celebratory Unit 5 Word Sticker discovery (zero backpack clutter!)
+    const findChance = isCrit ? 0.75 : 0.45;
+    if (!triggeredMilestone && Math.random() < findChance) {
+      const pool = LOOT_TABLE[layer];
+      const loot = pool[Math.floor(Math.random() * pool.length)];
+      sfx.playTreasure();
+      this.showToast(
+        `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${loot.emoji} ${loot.name} [${loot.wordEn}]!`,
+        '#fde047',
+        4.2
+      );
+      this.showDialogue(`🔊 Word Found: "${loot.wordEn}"`, `“${loot.clueSentence}”`, '#67e8f9', 4.8);
+      speech.speakAmbient(loot.wordEn, 0.82, 1300);
     } else if (isCrit && !triggeredMilestone) {
       this.showToast(`⚡ SUPER DIG! Tunnel +${gain}%!`, '#34d399', 2.8);
     }
 
-    // Keep Wanted word reachable if the tunnel has moved deeper and bag holds none of it
-    this.ensureReachableWantedWord();
-
     this.emitState();
-  }
-
-  private getReachableWantedWordIds(): string[] {
-    const ids: string[] = [];
-    const seen = new Set<string>();
-    const curLayer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
-
-    // Prioritize current and remaining deeper layers (reachable via future digs)
-    if (this.state.tunnelPercent < 100) {
-      for (let l = curLayer; l < LOOT_TABLE.length; l++) {
-        for (const item of LOOT_TABLE[l]) {
-          if (!seen.has(item.wordId)) {
-            seen.add(item.wordId);
-            ids.push(item.wordId);
-          }
-        }
-      }
-    }
-
-    // Also include any word already in the player's bag (reachable right now at the desk!)
-    for (const item of this.state.bag) {
-      if (!seen.has(item.wordId)) {
-        seen.add(item.wordId);
-        ids.push(item.wordId);
-      }
-    }
-
-    if (ids.length === 0) {
-      for (const item of LOOT_TABLE[LOOT_TABLE.length - 1]) {
-        if (!seen.has(item.wordId)) {
-          seen.add(item.wordId);
-          ids.push(item.wordId);
-        }
-      }
-    }
-    return ids;
-  }
-
-  private pickReachableWantedWord(excludeWordId?: string): string {
-    const pool = this.getReachableWantedWordIds();
-    const filtered = excludeWordId && pool.length > 1 ? pool.filter((id) => id !== excludeWordId) : pool;
-    const idx = this.wantedCursor % filtered.length;
-    this.wantedCursor += 1;
-    return filtered[idx];
-  }
-
-  private ensureReachableWantedWord(): void {
-    const reachable = this.getReachableWantedWordIds();
-    if (!reachable.includes(this.state.wantedWordId)) {
-      this.state.wantedWordId = reachable[0];
-    }
   }
 
   private spawnDirtBurst(layer: number, count: number): void {
@@ -1597,104 +1591,52 @@ export class EscapeWorld3D {
     }
   }
 
-  public sellAllLoot(): { total: number; bonusCount: number; soldWantedWord?: string } {
-    if (this.state.bag.length === 0) return { total: 0, bonusCount: 0 };
-    let total = 0;
-    let bonusCount = 0;
-    const wantedWord = UNIT5_WORDS.find((w) => w.id === this.state.wantedWordId);
-
-    for (const item of this.state.bag) {
-      if (item.wordId === this.state.wantedWordId) {
-        total += item.value * 2;
-        bonusCount += 1;
-      } else {
-        total += item.value;
+  public applyWordReward(rewardType: BoostRewardType, wordEn: string, clueId?: string): void {
+    sfx.playUpgrade();
+    if (rewardType === 'clue_verify' && clueId) {
+      if (!this.state.verifiedClues.includes(clueId)) {
+        this.state.verifiedClues.push(clueId);
+        const frame = this.clueVerifiedFrames.get(clueId);
+        if (frame) frame.visible = true;
       }
-    }
-
-    this.state.coins += total;
-    this.state.bag = [];
-    sfx.playCoin();
-
-    if (bonusCount > 0 && wantedWord) {
-      this.state.wantedWordId = this.pickReachableWantedWord(wantedWord.id);
-      this.showToast(`⭐ 2× WANTED "${wantedWord.en}" BONUS! Sold all for +${total} 🪙!`, '#fde047', 4.8);
-      this.showDialogue(
-        `🧑‍🔧 Friend at Desk`,
-        `Great "${wantedWord.en}"! "${wantedWord.exampleSentence}"`,
-        '#fde047',
-        5.5
-      );
-      speech.speakAmbient(wantedWord.exampleSentence, 0.84, 600);
-    } else {
-      this.ensureReachableWantedWord();
-      this.showToast(`Sold all items for +${total} 🪙 Coins!`, '#fde047', 4.0);
-    }
-
-    this.emitState();
-    return { total, bonusCount, soldWantedWord: bonusCount > 0 ? wantedWord?.en : undefined };
-  }
-
-  public buyToolUpgrade(): boolean {
-    // Player must grab the starter spoon from under the bed first (Lv.1)!
-    if (this.state.toolLevel < 1) return false;
-    const next = TOOLS[this.state.toolLevel + 1];
-    if (!next || this.state.coins < next.price) return false;
-    this.state.coins -= next.price;
-    this.state.toolLevel = next.level;
-    this.state.toolStowed = false;
-    this.refreshToolViewmodel();
-    sfx.playUpgrade();
-    this.showToast(`Upgraded to ${next.name}!`, '#38bdf8', 2.6);
-    this.emitState();
-    return true;
-  }
-
-  public buyFlightPass(): boolean {
-    if (this.state.hasFlightPass || this.state.coins < 60) return false;
-    this.state.coins -= 60;
-    this.state.hasFlightPass = true;
-    this.refreshTunnelVisuals();
-    sfx.playUpgrade();
-    this.showToast('✈️ Got CHENGDU PLANE PASS! Dig to 100% and fly there!', '#34d399', 5.0);
-    this.showDialogue(
-      '🧑‍🔧 Friend at Desk · Lesson 17',
-      'Awesome! "We will have a one-day trip around Chengdu!"',
-      '#34d399',
-      6.0
-    );
-    speech.speak('We will have a one-day trip around Chengdu.', 0.84);
-    this.emitState();
-    return true;
-  }
-
-  public applyWordReward(rewardType: BoostRewardType, wordEn: string): void {
-    sfx.playUpgrade();
-    if (rewardType === 'energy') {
+      const count = this.state.verifiedClues.length;
+      if (count >= WALL_CLUES.length) {
+        this.showToast(`🎉 ALL 4 WALL CLUES VERIFIED! Now open the Wall Safe for your Plane Pass!`, '#4ade80', 5.5);
+        this.showDialogue(
+          '🔐 Wall Safe Unlocked!',
+          'Great job on all 4 photos! Walk to the Wall Safe (Right Back) to get your Chengdu Plane Pass!',
+          '#4ade80',
+          6.0
+        );
+      } else {
+        this.showToast(`✅ Wall Clue Verified (${count}/${WALL_CLUES.length})! Follow the beacon to the next photo!`, '#4ade80', 4.5);
+      }
+      this.refreshTunnelVisuals();
+    } else if (rewardType === 'energy') {
       this.state.energy = this.state.maxEnergy;
-      this.showToast(`⚡ "${wordEn}" -> FULL ENERGY (${this.state.maxEnergy}/${this.state.maxEnergy})!`, '#34d399', 2.8);
+      this.showToast(`⚡ "${wordEn}" -> FULL ENERGY (${this.state.maxEnergy}/${this.state.maxEnergy})!`, '#34d399', 3.6);
     } else if (rewardType === 'safe') {
       if (!this.state.safeCracked) {
         this.state.safeCracked = true;
+        this.state.hasFlightPass = true;
         this.safeDoor.rotation.y = -1.6;
-        this.state.coins += 50;
-        this.showToast(`🔐 SAFE CRACKED ("${wordEn}")! +50 COINS!`, '#fde047', 3.2);
+        this.refreshTunnelVisuals();
+        this.showToast(`✈️ WALL SAFE OPENED! Got CHENGDU PLANE PASS!`, '#4ade80', 5.2);
+        this.showDialogue(
+          '✈️ Chengdu Plane Pass Ready!',
+          this.state.tunnelPercent >= 100
+            ? 'Tunnel is 100%! Open the Panda Rug [R] & click the green portal to fly to Chengdu!'
+            : 'Plane Pass is in your pocket! Now get the Small Spoon under the Bed & dig to 100%!',
+          '#4ade80',
+          6.0
+        );
       }
-    } else if (rewardType === 'coins') {
-      this.state.coins += 35;
-      this.showToast(`🪙 "${wordEn}" -> +35 FREE COINS!`, '#fde047', 2.8);
-    } else if (rewardType === 'bag') {
-      this.state.bagMax += 5;
-      this.showToast(`🎒 BACKPACK EXPANDED! Now holds ${this.state.bagMax} items!`, '#38bdf8', 3.0);
     } else if (rewardType === 'tool_boost') {
       if (this.state.toolLevel >= 1 && this.state.toolLevel < TOOLS.length - 1) {
         this.state.toolLevel += 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
-        this.showToast(`⛏️ FREE UPGRADE! Unlocked ${TOOLS[this.state.toolLevel].name}!`, '#fde047', 3.2);
-      } else {
-        this.state.coins += 40;
-        this.showToast('⚡ +40 Bonus Coins!', '#fde047', 2.5);
+        this.showToast(`⛏️ FREE UPGRADE! Unlocked ${TOOLS[this.state.toolLevel].name}!`, '#fde047', 4.2);
       }
     } else if (rewardType === 'escape_guard') {
       this.guardBustedCooldown = 8;
@@ -1711,7 +1653,7 @@ export class EscapeWorld3D {
       this.guardDistractTimer = 14;
       this.guardStopTimer = 0;
       this.guardGraceTimer = 0;
-      this.showToast('📢 P2 Partner called the Guard away (+14s safe)!', '#fbbf24', 4.5);
+      this.showToast('📢 Partner called the Guard away (+14s safe)!', '#fbbf24', 4.5);
     } else if (rewardType === 'final_escape') {
       this.cancelPendingEscapeTimer();
       this.escapeAnimTimer = 2.2;
@@ -1728,21 +1670,6 @@ export class EscapeWorld3D {
     this.setScreen('playing');
   }
 
-  public payGuardFine(): void {
-    this.state.coins = Math.max(0, this.state.coins - 15);
-    this.guardBustedCooldown = 8;
-    this.guardStopTimer = 0;
-    this.guardGraceTimer = 0;
-    this.guardPatrolTimer = 28;
-    this.guardSpokeThisPass = false;
-    this.guardGroup.position.x = -9;
-    this.state.guardStatus = 'safe';
-    this.state.rugOpen = false;
-    this.refreshTunnelVisuals();
-    this.showToast('Paid 15 Coins. Close the Panda Rug [R] next time!', '#fb923c', 4.0);
-    this.setScreen('playing');
-  }
-
   public getClockText(): string {
     const h = Math.floor(this.state.minutes / 60) % 24;
     const m = this.state.minutes % 60;
@@ -1750,7 +1677,7 @@ export class EscapeWorld3D {
   }
 
   private emitState(): void {
-    this.callbacks.onStateChange({ ...this.state, bag: [...this.state.bag] });
+    this.callbacks.onStateChange({ ...this.state, verifiedClues: [...this.state.verifiedClues] });
   }
 
   // ==================== MAIN 60FPS LOOP ====================
@@ -1927,12 +1854,12 @@ export class EscapeWorld3D {
 
       if (this.guardStopTimer <= 0 && !this.guardRewardedPass) {
         this.guardRewardedPass = true;
-        this.state.coins += 5;
+        this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 10);
         sfx.playCoin();
         const line = GUARD_LEAVE_LINES[this.guardPassCount % GUARD_LEAVE_LINES.length];
         this.showDialogue('🤖 Guard Robot', `“${line.text}”`, '#34d399', 4.8);
         speech.speakAmbient(line.speak, 0.84, 1000);
-        this.showToast('👀 Nice hiding! Guard passed (+5 🪙)', '#34d399', 3.6);
+        this.showToast('👀 Nice hiding! Guard passed (+10 Energy ⚡)', '#34d399', 3.6);
       }
       return;
     }
@@ -2082,24 +2009,40 @@ export class EscapeWorld3D {
     }
     this.goalBeacon.visible = true;
 
-    if (st.toolLevel === 0) {
-      // Step 1: Bed on left
+    const clueBeaconPos: Record<string, [number, number, number]> = {
+      clue_l15: [-2.45, 2.55, -1.18],
+      clue_l16: [-2.45, 2.55, 0.95],
+      clue_l17: [-1.25, 2.52, 2.45],
+      clue_l18: [1.25, 2.52, 2.45]
+    };
+
+    const nextUnverifiedClue = WALL_CLUES.find((c) => !st.verifiedClues.includes(c.id));
+    const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
+    const needToolUpgrade = st.toolLevel > 0 && st.tunnelPercent < 100 && st.toolLevel < curLayer + 1;
+
+    if (nextUnverifiedClue) {
+      // Link 1: Verify all 4 Wall Photos first!
+      const p = clueBeaconPos[nextUnverifiedClue.id];
+      this.goalBeacon.position.set(p[0], p[1] + bob, p[2]);
+      this.goalBeaconMat.color.set('#38bdf8');
+    } else if (!st.hasFlightPass) {
+      // Link 2: Unlock Wall Safe for the Chengdu Plane Pass!
+      this.goalBeacon.position.set(2.35, 1.85 + bob, 2.2);
+      this.goalBeaconMat.color.set('#fde047');
+    } else if (st.toolLevel === 0) {
+      // Link 3a: Grab Small Spoon under the Bed!
       this.goalBeacon.position.set(-2.05, 1.48 + bob, 0.65);
       this.goalBeaconMat.color.set('#fde047');
-    } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
-      // Step 3: Buy Plane Pass at Trade Desk on right
+    } else if (needToolUpgrade) {
+      // Link 3b: Tunnel hit a hard layer -> Visit Free Tool Desk!
       this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
       this.goalBeaconMat.color.set('#fb923c');
     } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
-      // Step 4: Escape out the glowing green tunnel!
+      // Link 4: Escape out the glowing green tunnel!
       this.goalBeacon.position.set(0, 1.32 + bob, -0.15);
       this.goalBeaconMat.color.set('#4ade80');
-    } else if (st.bag.length >= st.bagMax) {
-      // Bag full: Sell at Trade Desk on right
-      this.goalBeacon.position.set(2.0, 1.62 + bob, -1.15);
-      this.goalBeaconMat.color.set('#fbbf24');
     } else {
-      // Step 2: Panda Rug / Tunnel hole in center floor
+      // Link 3c: Panda Rug / Tunnel hole in center floor
       this.goalBeacon.position.set(0, 0.95 + bob, -0.15);
       this.goalBeaconMat.color.set(st.rugOpen ? '#fde047' : '#38bdf8');
     }
