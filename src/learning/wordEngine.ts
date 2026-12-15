@@ -5,7 +5,14 @@
 // Stage 4: Voice / Master Recall (Speak into Mic OR Sentence Mastery)
 
 import type { BoostRewardType, WordChallengePayload, WordStage } from '../../shared/protocol.js';
-import { UNIT5_SENTENCES, UNIT5_WORDS, type UnitSentence, type UnitWord } from '../data/unit5.js';
+import {
+  getLevelDef,
+  UNIT5_LEVELS,
+  UNIT5_WORDS,
+  type LevelId,
+  type UnitSentence,
+  type UnitWord
+} from '../data/unit5.js';
 
 export interface WordProgress {
   wordId: string;
@@ -72,15 +79,12 @@ function editDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
+function normalizeClipKey(s: string): string {
+  return s.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+}
+
 const CLIP_MAP: Record<string, string> = {
-  panda: '/audio/panda.mp3',
-  chengdu: '/audio/chengdu.mp3',
-  plane: '/audio/plane.mp3',
-  there: '/audio/there.mp3',
-  trip: '/audio/trip.mp3',
-  around: '/audio/around.mp3',
-  travel: '/audio/travel.mp3',
-  plan: '/audio/plan.mp3',
+  // Base legacy & guard & flight cutscene clips
   'we will see the pandas in chengdu': '/audio/s1.mp3',
   'are we going there by plane': '/audio/s2.mp3',
   'we will have a one-day trip around chengdu': '/audio/s3.mp3',
@@ -92,8 +96,17 @@ const CLIP_MAP: Record<string, string> = {
   'no travel plan in this room': '/audio/g5.mp3'
 };
 
-function normalizeClipKey(s: string): string {
-  return s.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+// Automatically register all 26 Unit 5 dictation words & 16 level sentences into CLIP_MAP!
+for (const w of UNIT5_WORDS) {
+  CLIP_MAP[normalizeClipKey(w.en)] = w.audioUrl;
+  CLIP_MAP[normalizeClipKey(w.exampleSentence)] = w.sentenceAudioUrl;
+}
+for (const lv of UNIT5_LEVELS) {
+  for (const c of lv.clues) {
+    CLIP_MAP[normalizeClipKey(c.sentence)] = c.sentenceAudioUrl;
+  }
+  CLIP_MAP[normalizeClipKey(lv.safeSentence.fullSentence)] = lv.safeSentence.audioUrl;
+  CLIP_MAP[normalizeClipKey(lv.finalSentence.fullSentence)] = lv.finalSentence.audioUrl;
 }
 
 export function resolveAudioUrls(text: string): string[] {
@@ -338,6 +351,7 @@ export class ProgressiveWordEngine {
   private rewardTimeout: number | null = null;
   private stopMic: (() => void) | null = null;
   private seq = 1;
+  private currentLevelId: LevelId = 1;
 
   private onUpdate: (payload: WordChallengePayload | null) => void;
   private onReward: (rewardType: BoostRewardType, wordEn: string, clueId?: string) => void;
@@ -426,15 +440,38 @@ export class ProgressiveWordEngine {
     return { totalStages, maxStages: UNIT5_WORDS.length * 4, masteredWords, weakWords };
   }
 
+  public setLevel(levelId: LevelId): void {
+    this.currentLevelId = levelId;
+  }
+
+  public getLevelId(): LevelId {
+    return this.currentLevelId;
+  }
+
+  public getLevelStats(levelId: LevelId): { earned: number; max: number; pct: number; masteredCount: number } {
+    const lv = getLevelDef(levelId);
+    let earned = 0;
+    let masteredCount = 0;
+    for (const w of lv.words) {
+      const p = this.getProgress(w.id);
+      const pts = p.masteredCount > 0 ? 4 : p.stage - 1;
+      earned += pts;
+      if (p.masteredCount > 0 || p.stage >= 4) masteredCount += 1;
+    }
+    const max = lv.words.length * 4;
+    return { earned, max, pct: max > 0 ? Math.round((earned / max) * 100) : 0, masteredCount };
+  }
+
   private pickNextWord(preferWeak = false, maxChapter = 4, excludeWordId?: string): UnitWord {
     const now = Date.now();
-    const eligible = UNIT5_WORDS.filter((w) => w.chapter <= maxChapter);
+    const levelWords = getLevelDef(this.currentLevelId).words;
+    const eligible = levelWords.filter((w) => w.chapter <= maxChapter);
     const pool =
       excludeWordId && eligible.length > 1
         ? eligible.filter((w) => w.id !== excludeWordId)
         : eligible.length > 0
           ? eligible
-          : UNIT5_WORDS;
+          : levelWords;
 
     const scored = pool.map((w, idx) => {
       const p = this.getProgress(w.id);
@@ -502,10 +539,8 @@ export class ProgressiveWordEngine {
     this.clearTimers();
 
     if (rewardType === 'final_escape' || rewardType === 'safe') {
-      const sentence =
-        rewardType === 'final_escape'
-          ? UNIT5_SENTENCES[3]
-          : UNIT5_SENTENCES[Math.floor(Math.random() * 3)];
+      const level = getLevelDef(this.currentLevelId);
+      const sentence = rewardType === 'final_escape' ? level.finalSentence : level.safeSentence;
       this.active = {
         id: `ch_${this.seq++}`,
         kind: 'sentence',

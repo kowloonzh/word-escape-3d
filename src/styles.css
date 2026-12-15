@@ -1567,3 +1567,83 @@ body,
   display: flex;
   justify-content: flex-end;
 }
+
+/* ==================== 4-LEVEL SELECTOR & WORD BOOK TABS ==================== */
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  max-width: 640px;
+  margin-bottom: 16px;
+}
+
+.level-card {
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-radius: 13px;
+  padding: 10px 12px;
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.level-card:hover {
+  transform: translateY(-1px);
+  border-color: #38bdf8;
+}
+
+.level-card.selected {
+  border-color: #4ade80;
+  background: rgba(20, 83, 45, 0.38);
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.3);
+}
+
+.level-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.level-card-pct {
+  font-size: 12px;
+  font-weight: 800;
+  color: #86efac;
+}
+
+.level-card-words {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.wb-tab {
+  background: rgba(15, 23, 42, 0.9);
+  color: #cbd5e1;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wb-tab.active {
+  background: linear-gradient(135deg, #22d3ee, #0284c7);
+  color: #061326;
+  border-color: #67e8f9;
+}

@@ -136,7 +136,7 @@
 
             <div class="mastery-strip">
               <div class="mastery-top">
-                <span id="title-mastery-text">⭐ UNIT 5 MASTERY: 0 / 32 STAGES</span>
+                <span id="title-mastery-text">⭐ UNIT 5 DICTATION MASTERY: 0 / 104 STAGES</span>
                 <span id="title-mastery-pct">0%</span>
               </div>
               <div class="mastery-track">
@@ -144,9 +144,12 @@
               </div>
             </div>
 
+            <!-- 4-Level Unit 5 Selector (Lesson 15 -> Lesson 18) -->
+            <div class="level-grid" id="level-selector"></div>
+
             <div class="title-btns">
-              <button class="btn-comic-primary" id="btn-start">▶ START ESCAPE</button>
-              <button class="btn-comic-secondary" id="btn-word-book">📖 UNIT 5 WORD BOOK</button>
+              <button class="btn-comic-primary" id="btn-start">▶ START LEVEL 1 · LESSON 15</button>
+              <button class="btn-comic-secondary" id="btn-word-book">📖 UNIT 5 WORD BOOK (26)</button>
             </div>
             <div class="title-controls-grid">
               <span class="ctrl-pill"><code>WASD</code> Walk</span>
@@ -274,11 +277,12 @@
         <div class="wordbook-modal">
           <div class="shop-head">
             <div>
-              <h2>📖 UNIT 5 PROGRESS BOOK (Tap to Hear)</h2>
-              <p>Stage 1: Meet · Stage 2: Scene · Stage 3: Spell · Stage 4: Master & Speak</p>
+              <h2>📖 UNIT 5 DICTATION WORD BOOK (Tap to Hear)</h2>
+              <p>Lv.1 初见听辨 · Lv.2 语境选词 · Lv.3 补缺字母 · Lv.4 独立默写</p>
             </div>
             <button class="btn-comic-secondary small" id="btn-wb-close">← BACK</button>
           </div>
+          <div class="wb-tabs" id="wb-tabs"></div>
           <div class="wordbook-grid" id="wordbook-grid"></div>
         </div>
       </div>
@@ -331,9 +335,9 @@
           <div class="victory-banner">
             <img src="/art/scene-panda.jpg" alt="Chengdu Pandas" class="victory-img" />
             <div class="victory-overlay-text">
-              <span class="badge gold">✈️ ESCAPE COMPLETE!</span>
-              <h2>WELCOME TO CHENGDU! 🐼</h2>
-              <p>“What a nice travel plan! We will see the pandas in Chengdu!”</p>
+              <span class="badge gold" id="victory-level-badge">✈️ LEVEL 1 COMPLETE!</span>
+              <h2 id="victory-title">WELCOME TO CHENGDU! 🐼</h2>
+              <p id="victory-subtitle">“What a nice travel plan! We will see the pandas in Chengdu!”</p>
             </div>
           </div>
 
