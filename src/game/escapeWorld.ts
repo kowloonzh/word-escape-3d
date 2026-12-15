@@ -355,6 +355,8 @@ export class EscapeWorld3D {
   private keys = new Set<string>();
   private draggingLook = false;
   private wasPointerLocked = false;
+  private hasPointerPos = false;
+  private pointerNdc = new THREE.Vector2(0, 0);
   private lastPointer = { x: 0, y: 0 };
   private pointerDownTime = 0;
   private pointerMovedDist = 0;
@@ -726,12 +728,17 @@ export class EscapeWorld3D {
     this.holeRimMesh = holeBottom;
     this.holeRimMesh.visible = false;
 
-    // Generous invisible cylinder hitbox so players don't need to stare straight at their feet to dig/escape
+    // Generous double-sided invisible cylinder hitbox so clicking or aiming near the hole always works!
     this.holeHitCylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 0.95, 0.85, 14),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      new THREE.CylinderGeometry(1.15, 1.15, 1.0, 16),
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
     );
-    this.holeHitCylinder.position.y = 0.42;
+    this.holeHitCylinder.position.y = 0.5;
     this.holeHitCylinder.visible = false;
     holeGroup.add(this.holeHitCylinder);
 
@@ -1103,6 +1110,14 @@ export class EscapeWorld3D {
       { signal }
     );
 
+    const updatePointerNdc = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      this.hasPointerPos = true;
+    };
+
     dom.addEventListener(
       'mousedown',
       (e) => {
@@ -1112,22 +1127,13 @@ export class EscapeWorld3D {
           if (document.pointerLockElement === dom) {
             this.triggerPrimaryInteract();
           } else {
-            // Start drag-look only; decide on mouseup whether it was a click (<6px) or drag!
+            updatePointerNdc(e.clientX, e.clientY);
+            // Start drag-look; decide on mouseup whether it was a click (<14px) or drag!
             this.draggingLook = true;
             this.lastPointer = { x: e.clientX, y: e.clientY };
             this.pointerDownTime = performance.now();
             this.pointerMovedDist = 0;
           }
-        }
-      },
-      { signal }
-    );
-
-    dom.addEventListener(
-      'dblclick',
-      () => {
-        if (this.state.screen === 'playing' && document.pointerLockElement !== dom) {
-          dom.requestPointerLock?.();
         }
       },
       { signal }
@@ -1139,13 +1145,12 @@ export class EscapeWorld3D {
         if (e.button !== 0 || !this.draggingLook) return;
         this.draggingLook = false;
         const dur = performance.now() - this.pointerDownTime;
-        if (
-          this.state.screen === 'playing' &&
-          this.pointerMovedDist < 6 &&
-          dur < 360 &&
-          this.state.interactTarget
-        ) {
-          this.triggerPrimaryInteract();
+        if (this.state.screen === 'playing' && this.pointerMovedDist < 14 && dur < 500) {
+          updatePointerNdc(e.clientX, e.clientY);
+          this.updateRaycast();
+          if (this.state.interactTarget) {
+            this.triggerPrimaryInteract();
+          }
         }
       },
       { signal }
@@ -1158,13 +1163,16 @@ export class EscapeWorld3D {
         if (document.pointerLockElement === dom) {
           this.yaw -= e.movementX * 0.0019;
           this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0018));
-        } else if (this.draggingLook) {
-          const dx = e.clientX - this.lastPointer.x;
-          const dy = e.clientY - this.lastPointer.y;
-          this.lastPointer = { x: e.clientX, y: e.clientY };
-          this.pointerMovedDist += Math.hypot(dx, dy);
-          this.yaw -= dx * 0.0034;
-          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0031));
+        } else {
+          updatePointerNdc(e.clientX, e.clientY);
+          if (this.draggingLook) {
+            const dx = e.clientX - this.lastPointer.x;
+            const dy = e.clientY - this.lastPointer.y;
+            this.lastPointer = { x: e.clientX, y: e.clientY };
+            this.pointerMovedDist += Math.hypot(dx, dy);
+            this.yaw -= dx * 0.0034;
+            this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0031));
+          }
         }
       },
       { signal }
@@ -1977,11 +1985,10 @@ export class EscapeWorld3D {
     }
   }
 
-  private updateRaycast(): void {
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-    this.raycaster.far = 3.8;
+  private pickInteractableFromNdc(ndc: THREE.Vector2): { id: string; prompt: string } | null {
+    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.far = 4.8;
 
-    // Determine nearest opaque occluder distance
     const occHits = this.raycaster.intersectObjects(this.occluderMeshes, false);
     const nearestOccluderDist = occHits.length > 0 ? occHits[0].distance : Infinity;
 
@@ -1990,7 +1997,6 @@ export class EscapeWorld3D {
     let bestScore = Infinity;
 
     for (const item of this.interactables) {
-      item.outline.visible = false;
       const prompt = item.getPrompt();
       if (!prompt) continue;
 
@@ -2001,11 +2007,9 @@ export class EscapeWorld3D {
       if (hits.length === 0) continue;
 
       const hitDist = hits[0].distance;
-      // Reject interactables hidden behind opaque walls/furniture (small 0.08m epsilon for own surface)
       if (hitDist > nearestOccluderDist + 0.08) continue;
 
-      // Give open tunnel slight priority over rolled rug so digging is effortless!
-      const score = item.id === 'tunnel' && this.state.rugOpen ? hitDist - 0.35 : hitDist;
+      const score = item.id === 'tunnel' && this.state.rugOpen ? hitDist - 0.55 : hitDist;
       if (score < bestScore) {
         bestScore = score;
         bestId = item.id;
@@ -2013,10 +2017,51 @@ export class EscapeWorld3D {
       }
     }
 
+    return bestId && bestPrompt ? { id: bestId, prompt: bestPrompt } : null;
+  }
+
+  private updateRaycast(): void {
+    for (const item of this.interactables) {
+      item.outline.visible = false;
+    }
+
+    const isLocked = document.pointerLockElement === this.renderer.domElement;
+    // In normal cursor mode, check directly under the mouse pointer first, then fall back to center crosshair!
+    let picked: { id: string; prompt: string } | null = null;
+    if (!isLocked && this.hasPointerPos) {
+      picked = this.pickInteractableFromNdc(this.pointerNdc);
+    }
+    if (!picked) {
+      picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
+    }
+
+    // Proximity convenience: if standing right next to the open tunnel and nothing else is targeted, allow easy dig/escape!
+    if (!picked && this.state.rugOpen) {
+      const distToHole = Math.hypot(this.playerPos.x - 0, this.playerPos.z - -0.15);
+      if (distToHole < 1.85) {
+        const tunnelItem = this.interactables.find((i) => i.id === 'tunnel');
+        const prompt = tunnelItem?.getPrompt();
+        if (tunnelItem && prompt) {
+          picked = { id: 'tunnel', prompt };
+        }
+      }
+    }
+
+    const bestId = picked?.id ?? null;
+    const bestPrompt = picked?.prompt ?? null;
+
     if (bestId) {
       const found = this.interactables.find((i) => i.id === bestId);
       if (found) found.outline.visible = true;
     }
+
+    this.renderer.domElement.style.cursor = isLocked
+      ? 'none'
+      : this.draggingLook
+        ? 'grabbing'
+        : bestId
+          ? 'pointer'
+          : 'grab';
 
     if (bestId !== this.state.interactTarget || bestPrompt !== this.state.interactPrompt) {
       this.state.interactTarget = bestId;
