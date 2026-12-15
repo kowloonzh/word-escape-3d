@@ -49,10 +49,19 @@ function sendJson(ws: WebSocket | null, payload: unknown): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
 }
 
-function pickFreeSlot(room: Room): PlayerSlot {
+function pickFreeSlot(room: Room): PlayerSlot | null {
   const used = new Set<PlayerSlot>();
   for (const m of room.controllers.values()) used.add(m.slot);
-  return used.has(1) ? 2 : 1;
+  if (!used.has(1)) return 1;
+  if (!used.has(2)) return 2;
+  return null;
+}
+
+function isSlotOccupiedByOther(room: Room, slot: PlayerSlot, self: WebSocket): boolean {
+  for (const [ws, meta] of room.controllers.entries()) {
+    if (ws !== self && meta.slot === slot) return true;
+  }
+  return false;
 }
 
 async function broadcastRoomInfo(room: Room, lanIp: string): Promise<void> {
@@ -78,14 +87,39 @@ async function broadcastRoomInfo(room: Room, lanIp: string): Promise<void> {
   }
 }
 
+const ASSET_EXTS = new Set([
+  '.js', '.mjs', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.json', '.map', '.ts', '.woff', '.woff2'
+]);
+
 function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): void {
-  const distDir = path.join(ROOT, 'dist');
-  const rawUrl = (req.url || '/').split('?')[0];
-  let filePath = path.join(distDir, rawUrl === '/' ? 'index.html' : rawUrl);
-  if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  const distDir = path.resolve(ROOT, 'dist');
+  let pathname = '/';
+  try {
+    pathname = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+
+  const requested = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  let filePath = path.resolve(distDir, requested);
+  const rel = path.relative(distDir, filePath);
+  const insideDist = !rel.startsWith('..') && !path.isAbsolute(rel);
+
+  const ext = path.extname(pathname).toLowerCase();
+  const looksLikeAsset = ASSET_EXTS.has(ext) || pathname.startsWith('/assets/') || pathname.startsWith('/art/');
+
+  if (!insideDist || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    if (looksLikeAsset || (pathname !== '/' && pathname !== '/index.html' && pathname !== '/controller.html')) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
     filePath = path.join(distDir, 'index.html');
   }
-  const ext = path.extname(filePath).toLowerCase();
+
+  const finalExt = path.extname(filePath).toLowerCase();
   const mime: Record<string, string> = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'application/javascript; charset=utf-8',
@@ -97,7 +131,7 @@ function serveStaticDist(req: http.IncomingMessage, res: http.ServerResponse): v
     '.webp': 'image/webp',
     '.json': 'application/json; charset=utf-8'
   };
-  res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
+  res.writeHead(200, { 'Content-Type': mime[finalExt] || 'application/octet-stream' });
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -149,15 +183,30 @@ async function main() {
           room = { id: roomId, host: null, controllers: new Map(), lastHud: null };
           rooms.set(roomId, room);
         }
-        joinedRoom = room;
+
         if (role === 'host') {
+          const prevHost = room.host;
           room.host = ws;
+          joinedRoom = room;
+          if (prevHost && prevHost !== ws && prevHost.readyState === WebSocket.OPEN) {
+            prevHost.close(4001, 'Replaced by newer host connection');
+          }
+          await broadcastRoomInfo(room, lanIp);
         } else {
           const slot = pickFreeSlot(room);
+          if (slot === null) {
+            sendJson(ws, { type: 'error', message: 'Room full (P1 & P2 already connected)' });
+            ws.close(4002, 'Room full');
+            return;
+          }
+          joinedRoom = room;
           room.controllers.set(ws, { ws, slot });
-          if (room.lastHud) ws.send(room.lastHud);
+          // Send authoritative room_info (with assignedSlot) BEFORE replaying cached HUD!
+          await broadcastRoomInfo(room, lanIp);
+          if (room.lastHud && ws.readyState === WebSocket.OPEN) {
+            ws.send(room.lastHud);
+          }
         }
-        await broadcastRoomInfo(room, lanIp);
         return;
       }
 
@@ -165,14 +214,25 @@ async function main() {
 
       if (role === 'controller' && msg.type === 'switch_slot') {
         const meta = joinedRoom.controllers.get(ws);
-        if (meta) {
+        if (meta && (msg.slot === 1 || msg.slot === 2)) {
+          if (isSlotOccupiedByOther(joinedRoom, msg.slot, ws)) {
+            sendJson(ws, { type: 'error', message: `P${msg.slot} is already taken by another phone` });
+            await broadcastRoomInfo(joinedRoom, lanIp);
+            return;
+          }
+          const oldSlot = meta.slot;
           meta.slot = msg.slot;
+          if (oldSlot === 1 && msg.slot !== 1) {
+            sendJson(joinedRoom.host, { type: 'controller_left', slot: 1 });
+          }
           await broadcastRoomInfo(joinedRoom, lanIp);
         }
         return;
       }
 
+      // Only the current authoritative host socket may publish HUD state
       if (role === 'host' && msg.type === 'hud_sync') {
+        if (joinedRoom.host !== ws) return;
         const str = JSON.stringify(msg);
         joinedRoom.lastHud = str;
         for (const c of joinedRoom.controllers.keys()) {
@@ -182,7 +242,9 @@ async function main() {
       }
 
       if (role === 'controller') {
-        const slot = joinedRoom.controllers.get(ws)?.slot || 1;
+        const meta = joinedRoom.controllers.get(ws);
+        if (!meta) return;
+        const slot = meta.slot;
         if (msg.type === 'ctrl_move' || msg.type === 'ctrl_action' || msg.type === 'word_input') {
           sendJson(joinedRoom.host, { ...msg, slot });
         }
@@ -191,10 +253,20 @@ async function main() {
 
     ws.on('close', async () => {
       if (!joinedRoom) return;
-      if (role === 'host' && joinedRoom.host === ws) joinedRoom.host = null;
-      else if (role === 'controller') joinedRoom.controllers.delete(ws);
-      if (!joinedRoom.host && joinedRoom.controllers.size === 0) rooms.delete(joinedRoom.id);
-      else await broadcastRoomInfo(joinedRoom, lanIp);
+      if (role === 'host' && joinedRoom.host === ws) {
+        joinedRoom.host = null;
+      } else if (role === 'controller') {
+        const meta = joinedRoom.controllers.get(ws);
+        joinedRoom.controllers.delete(ws);
+        if (meta) {
+          sendJson(joinedRoom.host, { type: 'controller_left', slot: meta.slot });
+        }
+      }
+      if (!joinedRoom.host && joinedRoom.controllers.size === 0) {
+        rooms.delete(joinedRoom.id);
+      } else {
+        await broadcastRoomInfo(joinedRoom, lanIp);
+      }
     });
   });
 

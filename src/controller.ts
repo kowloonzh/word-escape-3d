@@ -11,6 +11,10 @@ const ctrlVitals = document.getElementById('ctrl-vitals')!;
 const guardStrip = document.getElementById('guard-strip')!;
 
 const viewLobby = document.getElementById('view-lobby')!;
+const lobbyTitle = document.getElementById('lobby-title')!;
+const lobbySub = document.getElementById('lobby-sub')!;
+const btnStartRemote = document.getElementById('btn-start-remote')!;
+
 const viewP1 = document.getElementById('view-p1')!;
 const viewP2 = document.getElementById('view-p2')!;
 const viewWord = document.getElementById('view-word')!;
@@ -34,10 +38,16 @@ const btnWpHint = document.getElementById('btn-wp-hint')!;
 let ws: WebSocket | null = null;
 let mySlot: PlayerSlot = 1;
 let lastWpKey = '';
+let lastHud: GameHudSync | null = null;
+let lobbyMode: 'start' | 'busted' = 'start';
 const moveState = { moveX: 0, moveY: 0 };
 
 function vibrate(p: number | number[]): void {
-  try { navigator.vibrate?.(p); } catch { /* ignore */ }
+  try {
+    navigator.vibrate?.(p);
+  } catch {
+    /* ignore */
+  }
 }
 
 function sendWs(payload: unknown): void {
@@ -48,18 +58,30 @@ function setSlot(slot: PlayerSlot): void {
   mySlot = slot;
   btnSlot.textContent = `P${slot} ⇄`;
   ctrlApp.classList.toggle('p2-theme', slot === 2);
+  if (lastHud) {
+    applyHud(lastHud);
+  }
 }
 
 btnSlot.addEventListener('click', () => {
   const next: PlayerSlot = mySlot === 1 ? 2 : 1;
-  setSlot(next);
   vibrate(20);
   sendWs({ type: 'switch_slot', slot: next });
 });
 
-// Left virtual stick
+// Left virtual stick with full cleanup on disconnect/background/lostpointercapture
 let stickId: number | null = null;
 const MAX_R = 50;
+
+function stopMovement(): void {
+  stickId = null;
+  stickKnob.style.transform = 'translate(0px, 0px)';
+  if (moveState.moveX !== 0 || moveState.moveY !== 0) {
+    moveState.moveX = 0;
+    moveState.moveY = 0;
+    sendWs({ type: 'ctrl_move', slot: mySlot, moveX: 0, moveY: 0, lookDX: 0, lookDY: 0 });
+  }
+}
 
 function updateStick(e: PointerEvent): void {
   const rect = stickBase.getBoundingClientRect();
@@ -90,14 +112,25 @@ stickZone.addEventListener('pointermove', (e) => {
 });
 const releaseStick = (e: PointerEvent) => {
   if (e.pointerId !== stickId) return;
-  stickId = null;
-  stickKnob.style.transform = 'translate(0px, 0px)';
-  moveState.moveX = 0;
-  moveState.moveY = 0;
-  sendWs({ type: 'ctrl_move', slot: mySlot, moveX: 0, moveY: 0, lookDX: 0, lookDY: 0 });
+  stopMovement();
 };
 stickZone.addEventListener('pointerup', releaseStick);
 stickZone.addEventListener('pointercancel', releaseStick);
+stickZone.addEventListener('lostpointercapture', releaseStick);
+
+// Ensure movement never sticks if phone backgrounds, blurs, or closes
+window.addEventListener('blur', stopMovement);
+window.addEventListener('pagehide', stopMovement);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopMovement();
+});
+
+// Keepalive heartbeat while holding virtual stick (pairs with host 650ms dead-man timeout)
+window.setInterval(() => {
+  if (mySlot === 1 && (moveState.moveX !== 0 || moveState.moveY !== 0)) {
+    sendWs({ type: 'ctrl_move', slot: mySlot, moveX: moveState.moveX, moveY: moveState.moveY, lookDX: 0, lookDY: 0 });
+  }
+}, 140);
 
 // Right look drag pad
 let lookId: number | null = null;
@@ -122,11 +155,16 @@ const releaseLook = (e: PointerEvent) => {
 };
 lookZone.addEventListener('pointerup', releaseLook);
 lookZone.addEventListener('pointercancel', releaseLook);
+lookZone.addEventListener('lostpointercapture', releaseLook);
 
 // Buttons
-document.getElementById('btn-start-remote')!.addEventListener('click', () => {
+btnStartRemote.addEventListener('click', () => {
   vibrate(30);
-  sendWs({ type: 'ctrl_action', slot: mySlot, action: 'start' });
+  sendWs({
+    type: 'ctrl_action',
+    slot: mySlot,
+    action: lobbyMode === 'busted' ? 'escape_guard' : 'start'
+  });
 });
 btnUse.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -145,7 +183,7 @@ document.getElementById('btn-stow')!.addEventListener('pointerdown', (e) => {
 });
 document.getElementById('btn-boost-top')!.addEventListener('click', () => {
   vibrate(20);
-  sendWs({ type: 'ctrl_action', slot: mySlot, action: 'boost_energy' });
+  sendWs({ type: 'ctrl_action', slot: mySlot, action: mySlot === 2 ? 'send_energy' : 'boost_energy' });
 });
 
 // P2 Co-op Lookout buttons
@@ -224,6 +262,7 @@ function renderWordPad(ch: WordChallengePayload): void {
 }
 
 function applyHud(hud: GameHudSync): void {
+  lastHud = hud;
   ctrlVitals.textContent = `⚡${hud.energy}/${hud.maxEnergy} · 🕳️${hud.tunnelPercent}% · 🪙${hud.coins}`;
   guardStrip.className = `guard-strip ${hud.guardStatus}`;
   if (hud.guardStatus === 'safe') guardStrip.textContent = `🟢 GUARD SAFE (${hud.guardDistance}m)`;
@@ -233,13 +272,35 @@ function applyHud(hud: GameHudSync): void {
   p2RadarStatus.textContent = guardStrip.textContent;
   if (hud.vibrate) vibrate(hud.vibrate);
 
-  const isLobby = hud.screen === 'title' || hud.screen === 'victory';
   const isWord = Boolean(hud.challenge);
+  const isBusted = hud.screen === 'busted' && !isWord;
+  const isLobby = hud.screen === 'title' || hud.screen === 'victory' || isBusted;
+
+  if (isBusted) {
+    lobbyMode = 'busted';
+    lobbyTitle.textContent = '🚨 BUSTED BY GUARD!';
+    lobbySub.textContent = 'Solve 1 English word to distract the guard for FREE!';
+    btnStartRemote.textContent = '⚡ SLIP PAST GUARD (1 WORD)';
+  } else if (hud.screen === 'victory') {
+    lobbyMode = 'start';
+    lobbyTitle.textContent = '✈️ ESCAPED TO CHENGDU!';
+    lobbySub.textContent = 'Rest your eyes 20s, then play again!';
+    btnStartRemote.textContent = '🔄 PLAY AGAIN ON TV';
+  } else {
+    lobbyMode = 'start';
+    lobbyTitle.textContent = `P${mySlot} ESCAPE PAD READY!`;
+    lobbySub.textContent = 'P1 walks & digs · P2 watches Guard Radar!';
+    btnStartRemote.textContent = '▶ START ESCAPE ON TV';
+  }
 
   viewLobby.classList.toggle('hidden', !isLobby);
   viewWord.classList.toggle('hidden', !isWord);
   viewP1.classList.toggle('hidden', isLobby || isWord || mySlot !== 1);
   viewP2.classList.toggle('hidden', isLobby || isWord || mySlot !== 2);
+
+  if (hud.screen !== 'playing') {
+    stopMovement();
+  }
 
   if (hud.interactPrompt) {
     btnUse.textContent = hud.interactAction === 'tunnel' ? '⛏️ DIG TUNNEL!' : '✋ USE / OPEN';
@@ -271,13 +332,28 @@ function connectWs(): void {
 
   socket.addEventListener('message', (ev) => {
     let msg: ServerToClientMsg;
-    try { msg = JSON.parse(String(ev.data)); } catch { return; }
-    if (msg.type === 'room_info' && msg.assignedSlot) setSlot(msg.assignedSlot);
-    else if (msg.type === 'hud_sync') applyHud(msg);
+    try {
+      msg = JSON.parse(String(ev.data));
+    } catch {
+      return;
+    }
+    if (msg.type === 'room_info' && msg.assignedSlot) {
+      setSlot(msg.assignedSlot);
+    } else if (msg.type === 'hud_sync') {
+      applyHud(msg);
+    } else if (msg.type === 'error') {
+      guardStrip.className = 'guard-strip watching';
+      guardStrip.textContent = `⚠️ ${msg.message}`;
+    }
   });
 
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', (ev) => {
+    stopMovement();
     connDot.classList.remove('online');
+    if (ev.code === 4002) {
+      roomLabel.textContent = 'Room Full (Max 2 Phones)';
+      return;
+    }
     roomLabel.textContent = 'Reconnecting...';
     setTimeout(connectWs, 1500);
   });

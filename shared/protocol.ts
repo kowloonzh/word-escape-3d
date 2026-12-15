@@ -5,11 +5,14 @@ export type WordStage = 1 | 2 | 3 | 4;
 export type BoostRewardType =
   | 'energy'
   | 'coins'
+  | 'safe'
   | 'bag'
   | 'tool_boost'
   | 'escape_guard'
   | 'distract_guard'
   | 'final_escape';
+
+export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'busted' | 'victory';
 
 export interface WordChallengePayload {
   challengeId: string;
@@ -20,7 +23,6 @@ export interface WordChallengePayload {
   lesson: string;
   imageUrl: string;
   emoji: string;
-  /** Stage 1 shows a 3s preview card first, then switches to quiz */
   previewActive: boolean;
   previewSeconds: number;
   en: string;
@@ -28,17 +30,12 @@ export interface WordChallengePayload {
   phonetic: string;
   clue: string;
   exampleSentence: string;
-  /** Prompt shown in quiz phase */
   prompt: string;
-  /** Stage 2 sentence with blank, or Stage 4 sentence */
   sentenceDisplay?: string;
-  /** Stage 1/2 multiple choice options OR Stage 3 10-letter keypad OR Stage 4 sentence tiles */
   options: string[];
-  /** Stage 3 typed letters or Stage 4 selected tile indices */
   typedLetters?: string[];
   selectedIndices?: number[];
   targetLength?: number;
-  /** Stage 4 supports voice recognition */
   canSpeakMic?: boolean;
   micListening?: boolean;
   micTranscript?: string;
@@ -49,7 +46,7 @@ export interface WordChallengePayload {
 
 export interface GameHudSync {
   type: 'hud_sync';
-  screen: 'title' | 'playing' | 'word_boost' | 'shop' | 'victory';
+  screen: GameScreen;
   day: number;
   clockText: string;
   energy: number;
@@ -62,7 +59,7 @@ export interface GameHudSync {
   toolName: string;
   rugOpen: boolean;
   guardStatus: 'safe' | 'coming' | 'watching' | 'alert';
-  guardDistance: number; // meters
+  guardDistance: number;
   interactPrompt: string | null;
   interactAction: string | null;
   challenge?: WordChallengePayload;
@@ -89,7 +86,8 @@ export interface ControllerActionMsg {
     | 'boost_energy'
     | 'boost_coins'
     | 'distract_guard'
-    | 'send_energy';
+    | 'send_energy'
+    | 'escape_guard';
 }
 
 export interface WordInputMsg {
@@ -110,6 +108,16 @@ export interface RoomInfoMsg {
   occupiedSlots: PlayerSlot[];
 }
 
+export interface ControllerLeftMsg {
+  type: 'controller_left';
+  slot: PlayerSlot;
+}
+
+export interface ErrorMsg {
+  type: 'error';
+  message: string;
+}
+
 export type ClientToServerMsg =
   | { type: 'join'; role: 'host' | 'controller'; roomId?: string }
   | { type: 'switch_slot'; slot: PlayerSlot }
@@ -123,4 +131,6 @@ export type ServerToClientMsg =
   | GameHudSync
   | ControllerMoveMsg
   | ControllerActionMsg
-  | WordInputMsg;
+  | WordInputMsg
+  | ControllerLeftMsg
+  | ErrorMsg;

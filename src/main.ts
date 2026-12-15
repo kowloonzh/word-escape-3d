@@ -1,4 +1,9 @@
-import type { GameHudSync, ServerToClientMsg, WordChallengePayload } from '../shared/protocol.js';
+import type {
+  BoostRewardType,
+  GameHudSync,
+  ServerToClientMsg,
+  WordChallengePayload
+} from '../shared/protocol.js';
 import { UNIT5_WORDS } from './data/unit5.js';
 import { EscapeWorld3D, TOOLS, type EscapeState } from './game/escapeWorld.js';
 import { sfx } from './game/sfx.js';
@@ -69,16 +74,81 @@ const shopBagSummary = document.getElementById('shop-bag-summary')!;
 const shopToolTitle = document.getElementById('shop-tool-title')!;
 const shopToolDesc = document.getElementById('shop-tool-desc')!;
 const btnBuyTool = document.getElementById('btn-buy-tool') as HTMLButtonElement;
+const btnFreeTool = document.getElementById('btn-free-tool') as HTMLButtonElement;
 const btnBuyPass = document.getElementById('btn-buy-pass') as HTMLButtonElement;
 const shopBagDesc = document.getElementById('shop-bag-desc')!;
 const shopPassDesc = document.getElementById('shop-pass-desc')!;
 
+const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
+
 let ws: WebSocket | null = null;
+let world: EscapeWorld3D | null = null;
+let bustedPending = false;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
 
 function sendWs(payload: unknown): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+}
+
+function hideAllModals(): void {
+  screenWordBoost.classList.add('hidden');
+  screenShop.classList.add('hidden');
+  screenBusted.classList.add('hidden');
+  screenWordBook.classList.add('hidden');
+  screenVictory.classList.add('hidden');
+}
+
+function clearEyeTimer(): void {
+  if (eyeTimer !== null) {
+    window.clearInterval(eyeTimer);
+    eyeTimer = null;
+  }
+}
+
+function openWordBoost(rewardType: BoostRewardType, label: string): void {
+  if (!world) return;
+  screenShop.classList.add('hidden');
+  screenBusted.classList.add('hidden');
+  world.setScreen('word_boost');
+  wordEngine.startBoost(rewardType, label);
+}
+
+function closeWordBoostModal(): void {
+  wordEngine.close();
+  screenWordBoost.classList.add('hidden');
+  if (!world) return;
+  if (bustedPending) {
+    world.setScreen('busted');
+    screenBusted.classList.remove('hidden');
+  } else if (world.state.screen === 'word_boost') {
+    world.setScreen('playing');
+  }
+  syncHudToPhones();
+}
+
+function resetAndStartGame(): void {
+  if (!world) return;
+  bustedPending = false;
+  clearEyeTimer();
+  wordEngine.close();
+  hideAllModals();
+  world.startNewGame();
+  syncHudToPhones([30]);
+}
+
+function returnToTitle(): void {
+  bustedPending = false;
+  clearEyeTimer();
+  wordEngine.close();
+  hideAllModals();
+  if (world) {
+    world.cancelPendingEscapeTimer();
+    world.setScreen('title');
+  }
+  screenTitle.classList.remove('hidden');
+  refreshMasteryUI();
+  syncHudToPhones();
 }
 
 const wordEngine = new ProgressiveWordEngine(
@@ -87,43 +157,66 @@ const wordEngine = new ProgressiveWordEngine(
     syncHudToPhones();
   },
   (rewardType, wordEn) => {
+    if (rewardType === 'escape_guard') {
+      bustedPending = false;
+    }
     screenBusted.classList.add('hidden');
     screenShop.classList.add('hidden');
-    world.applyWordReward(rewardType, wordEn);
+    if (world) {
+      world.applyWordReward(rewardType, wordEn);
+    }
     refreshMasteryUI();
     syncHudToPhones([40, 40, 90]);
   }
 );
 
-const world = new EscapeWorld3D(mount, {
-  onStateChange: (st) => {
-    renderHud(st);
-    syncHudToPhones();
-  },
-  onOpenShop: () => {
-    renderShop();
-    screenShop.classList.remove('hidden');
-  },
-  onTriggerWordBoost: (rewardType, label) => {
-    world.setScreen('word_boost');
-    wordEngine.startBoost(rewardType, label);
-  },
-  onCaughtByGuard: () => {
-    screenShop.classList.add('hidden');
-    screenBusted.classList.remove('hidden');
-    syncHudToPhones([120, 60, 120]);
-  },
-  onEscapeVictory: () => {
-    renderVictory();
-    screenVictory.classList.remove('hidden');
-    syncHudToPhones([60, 40, 60, 40, 140]);
+// Safe WebGL initialization with user-facing fallback if GPU/WebGL is disabled
+try {
+  world = new EscapeWorld3D(mount, {
+    onStateChange: (st) => {
+      renderHud(st);
+      syncHudToPhones();
+    },
+    onOpenShop: () => {
+      renderShop();
+      screenShop.classList.remove('hidden');
+    },
+    onTriggerWordBoost: (rewardType, label) => {
+      openWordBoost(rewardType, label);
+    },
+    onCaughtByGuard: () => {
+      bustedPending = true;
+      wordEngine.close();
+      screenWordBoost.classList.add('hidden');
+      screenShop.classList.add('hidden');
+      screenBusted.classList.remove('hidden');
+      syncHudToPhones([120, 60, 120]);
+    },
+    onEscapeVictory: () => {
+      bustedPending = false;
+      hideAllModals();
+      renderVictory();
+      screenVictory.classList.remove('hidden');
+      syncHudToPhones([60, 40, 60, 40, 140]);
+    }
+  });
+} catch (err) {
+  console.error('[EscapeToChengdu] WebGL initialization failed:', err);
+  world = null;
+  btnStart.disabled = true;
+  btnStart.textContent = '⚠️ WEBGL 3D UNAVAILABLE';
+  const sub = document.querySelector('.comic-sub');
+  if (sub) {
+    sub.textContent =
+      '⚠️ WebGL 3D could not start in this browser. Please enable Hardware Acceleration or open in Chrome / Safari. You can still open the Unit 5 Word Book below!';
   }
-});
+}
 
 function refreshMasteryUI(): void {
   const stats = wordEngine.getOverallStats();
   const pct = stats.maxStages > 0 ? Math.round((stats.totalStages / stats.maxStages) * 100) : 0;
-  document.getElementById('title-mastery-text')!.textContent = `⭐ UNIT 5 MASTERY: ${stats.totalStages} / ${stats.maxStages} STAGES`;
+  document.getElementById('title-mastery-text')!.textContent =
+    `⭐ UNIT 5 MASTERY: ${stats.totalStages} / ${stats.maxStages} STAGES`;
   document.getElementById('title-mastery-pct')!.textContent = `${pct}%`;
   document.getElementById('title-mastery-fill')!.style.width = `${pct}%`;
 }
@@ -137,7 +230,7 @@ function renderHud(st: EscapeState): void {
   hudEnergyFill.style.width = `${epct}%`;
   hudEnergyText.textContent = `${Math.floor(st.energy)} / ${st.maxEnergy}`;
 
-  hudClock.textContent = `DAY ${st.day} · ${world.getClockText()}`;
+  hudClock.textContent = `DAY ${st.day} · ${world ? world.getClockText() : '09:00'}`;
   hudTunnel.textContent = `🕳️ TUNNEL ${Math.floor(st.tunnelPercent)}%`;
   hudCoins.textContent = String(st.coins);
   hudBag.textContent = `${st.bag.length}/${st.bagMax}`;
@@ -155,7 +248,8 @@ function renderHud(st: EscapeState): void {
   interactCallout.classList.toggle('hidden', !st.interactPrompt || st.screen !== 'playing');
   if (st.interactPrompt) interactCallout.textContent = st.interactPrompt;
 
-  const showCrit = st.screen === 'playing' && st.interactTarget === 'tunnel' && st.tunnelPercent < 100 && st.toolLevel > 0;
+  const showCrit =
+    st.screen === 'playing' && st.interactTarget === 'tunnel' && st.tunnelPercent < 100 && st.toolLevel > 0;
   critBarWrap.classList.toggle('hidden', !showCrit);
   if (showCrit) critNeedle.style.left = `${st.digCritPhase * 100}%`;
 
@@ -240,7 +334,6 @@ function renderWordModal(p: WordChallengePayload | null): void {
     ? 'Type A-Z on keyboard, click letters, or tap on phone!'
     : 'Click an option or press 1-6 · Phone synced!';
 
-  // Stable DOM buttons (never destroy buttons during countdown/updates!)
   const key = `${p.challengeId}|${p.previewActive}|${p.options.join('|')}`;
   if (key !== lastOptionsKey) {
     lastOptionsKey = key;
@@ -260,6 +353,7 @@ function renderWordModal(p: WordChallengePayload | null): void {
 }
 
 function renderShop(): void {
+  if (!world) return;
   const st = world.state;
   const totalLoot = st.bag.reduce((s, x) => s + x.value, 0);
   shopBagSummary.textContent =
@@ -267,17 +361,27 @@ function renderShop(): void {
       ? `🎒 Backpack (${st.bag.length}/${st.bagMax}): ${st.bag.map((b) => b.emoji).join(' ')} = ${totalLoot} 🪙`
       : `🎒 Backpack is empty (0/${st.bagMax}). Dig under the Panda Rug!`;
 
-  const nextTool = TOOLS[st.toolLevel + 1];
-  if (nextTool) {
-    shopToolTitle.textContent = `Upgrade: ${nextTool.name} (Lv.${nextTool.level})`;
-    shopToolDesc.textContent = nextTool.desc;
-    btnBuyTool.textContent = `🪙 BUY (${nextTool.price} Coins)`;
-    btnBuyTool.disabled = st.coins < nextTool.price;
-  } else {
-    shopToolTitle.textContent = '⛏️ MAX TOOL: Cyber Laser Drill!';
-    shopToolDesc.textContent = 'You already own the ultimate digging drill!';
-    btnBuyTool.textContent = '✓ MAX LEVEL';
+  if (st.toolLevel === 0) {
+    shopToolTitle.textContent = '🛏️ Find Starter Spoon First!';
+    shopToolDesc.textContent = 'Look under your Bed to grab the Metal Spoon before upgrading tools.';
+    btnBuyTool.textContent = 'LOCKED (CHECK BED)';
     btnBuyTool.disabled = true;
+    btnFreeTool.disabled = true;
+  } else {
+    const nextTool = TOOLS[st.toolLevel + 1];
+    if (nextTool) {
+      shopToolTitle.textContent = `Upgrade: ${nextTool.name} (Lv.${nextTool.level})`;
+      shopToolDesc.textContent = nextTool.desc;
+      btnBuyTool.textContent = `🪙 BUY (${nextTool.price} Coins)`;
+      btnBuyTool.disabled = st.coins < nextTool.price;
+      btnFreeTool.disabled = false;
+    } else {
+      shopToolTitle.textContent = '⛏️ MAX TOOL: Cyber Laser Drill!';
+      shopToolDesc.textContent = 'You already own the ultimate digging drill!';
+      btnBuyTool.textContent = '✓ MAX LEVEL';
+      btnBuyTool.disabled = true;
+      btnFreeTool.disabled = true;
+    }
   }
 
   shopBagDesc.textContent = `Current capacity: ${st.bagMax} slots. Build 1 Unit 5 sentence for +5 FREE slots!`;
@@ -297,8 +401,7 @@ function renderWordBook(): void {
   grid.innerHTML = '';
   for (const w of UNIT5_WORDS) {
     const p = wordEngine.getProgress(w.id);
-    const stageBadge =
-      p.masteredCount > 0 ? '🏆 MASTERED' : `Stage ${p.stage}/4`;
+    const stageBadge = p.masteredCount > 0 ? '🏆 MASTERED' : `Stage ${p.stage}/4`;
     const btn = document.createElement('button');
     btn.className = 'wb-card';
     btn.innerHTML = `
@@ -319,7 +422,8 @@ function renderVictory(): void {
   grid.innerHTML = '';
   for (const w of UNIT5_WORDS) {
     const p = wordEngine.getProgress(w.id);
-    const status = p.masteredCount > 0 ? '🏆 MASTERED' : p.mistakes > 0 ? `🎯 Stage ${p.stage}/4 (Practice)` : `⭐ Stage ${p.stage}/4`;
+    const status =
+      p.masteredCount > 0 ? '🏆 MASTERED' : p.mistakes > 0 ? `🎯 Stage ${p.stage}/4 (Practice)` : `⭐ Stage ${p.stage}/4`;
     const btn = document.createElement('button');
     btn.className = 'wb-card';
     btn.innerHTML = `
@@ -334,18 +438,18 @@ function renderVictory(): void {
     grid.appendChild(btn);
   }
 
-  if (eyeTimer !== null) window.clearInterval(eyeTimer);
+  clearEyeTimer();
   let left = 20;
   const elTimer = document.getElementById('eyecare-timer')!;
   const elMsg = document.getElementById('eyecare-msg')!;
   elTimer.textContent = `${left}s`;
+  elMsg.textContent = 'Great escape! Look far out the window for 20 seconds to rest your eyes!';
   eyeTimer = window.setInterval(() => {
     left -= 1;
     if (left <= 0) {
       elTimer.textContent = '✓ DONE';
       elMsg.textContent = 'Eyes rested! Great adventure and English study today!';
-      if (eyeTimer !== null) window.clearInterval(eyeTimer);
-      eyeTimer = null;
+      clearEyeTimer();
     } else {
       elTimer.textContent = `${left}s`;
     }
@@ -353,6 +457,7 @@ function renderVictory(): void {
 }
 
 function syncHudToPhones(vibrate?: number | number[]): void {
+  if (!world) return;
   const st = world.state;
   const msg: GameHudSync = {
     type: 'hud_sync',
@@ -378,42 +483,40 @@ function syncHudToPhones(vibrate?: number | number[]): void {
   sendWs(msg);
 }
 
-// Keyboard shortcuts inside Word Boost Modal
+// Keyboard shortcuts inside Word Boost Modal (ignores key repeat & button focus conflicts)
 window.addEventListener('keydown', (e) => {
-  if (!wordEngine.isActive()) return;
+  if (e.repeat || !wordEngine.isActive()) return;
   const payload = wordEngine.getPayload();
   if (!payload) return;
+
+  const activeEl = document.activeElement;
+  const focusedButton = activeEl && activeEl.tagName === 'BUTTON';
+
   if (payload.previewActive) {
-    if (e.code === 'Enter' || e.code === 'Space') {
+    if ((e.code === 'Enter' || e.code === 'Space') && !focusedButton) {
       e.preventDefault();
       wordEngine.skipPreview();
     }
     return;
   }
+
   const isSpell = Boolean(payload.typedLetters);
   if (isSpell && /^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
     wordEngine.handleLetter(e.key);
   } else if (e.code === 'Backspace') {
+    e.preventDefault();
     wordEngine.handleUndo();
   } else if (e.code >= 'Digit1' && e.code <= 'Digit6' && !isSpell) {
+    e.preventDefault();
     wordEngine.handlePick(Number(e.code.replace('Digit', '')) - 1);
   }
 });
 
 // UI Button Bindings
-document.getElementById('btn-start')!.addEventListener('click', () => {
-  world.startNewGame();
-  syncHudToPhones([30]);
-});
-document.getElementById('btn-victory-again')!.addEventListener('click', () => {
-  screenVictory.classList.add('hidden');
-  world.startNewGame();
-});
-document.getElementById('btn-victory-home')!.addEventListener('click', () => {
-  screenVictory.classList.add('hidden');
-  world.setScreen('title');
-  refreshMasteryUI();
-});
+btnStart.addEventListener('click', () => resetAndStartGame());
+document.getElementById('btn-victory-again')!.addEventListener('click', () => resetAndStartGame());
+document.getElementById('btn-victory-home')!.addEventListener('click', () => returnToTitle());
 
 document.getElementById('btn-word-book')!.addEventListener('click', () => {
   renderWordBook();
@@ -423,23 +526,20 @@ document.getElementById('btn-wb-close')!.addEventListener('click', () => {
   screenWordBook.classList.add('hidden');
 });
 
-// HUD Boost Buttons (Replace WeChat Video Ads!)
+// HUD Boost Buttons
 document.getElementById('btn-boost-energy')!.addEventListener('click', () => {
-  world.setScreen('word_boost');
-  wordEngine.startBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
+  if (world?.state.screen === 'playing') openWordBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
 });
 document.getElementById('btn-boost-coins')!.addEventListener('click', () => {
-  world.setScreen('word_boost');
-  wordEngine.startBoost('coins', '🪙 +35 FREE COINS!');
+  if (world?.state.screen === 'playing') openWordBoost('coins', '🪙 +35 FREE COINS!');
 });
 document.getElementById('btn-boost-bag')!.addEventListener('click', () => {
-  world.setScreen('word_boost');
-  wordEngine.startBoost('bag', '🎒 +5 BACKPACK SLOTS (1 SENTENCE)');
+  if (world?.state.screen === 'playing') openWordBoost('bag', '🎒 +5 BACKPACK SLOTS (1 SENTENCE)');
 });
 
-document.getElementById('btn-quick-rug')!.addEventListener('click', () => world.toggleRugQuick());
-document.getElementById('btn-quick-stow')!.addEventListener('click', () => world.toggleStowTool());
-document.getElementById('btn-lock-mouse')!.addEventListener('click', () => world.requestPointerLock());
+document.getElementById('btn-quick-rug')!.addEventListener('click', () => world?.toggleRugQuick());
+document.getElementById('btn-quick-stow')!.addEventListener('click', () => world?.toggleStowTool());
+document.getElementById('btn-lock-mouse')!.addEventListener('click', () => world?.requestPointerLock());
 
 // Word Modal Controls
 document.getElementById('btn-wm-hear')!.addEventListener('click', () => wordEngine.hearAudio());
@@ -447,49 +547,42 @@ document.getElementById('btn-wm-ready')!.addEventListener('click', () => wordEng
 btnWmUndo.addEventListener('click', () => wordEngine.handleUndo());
 btnWmHint.addEventListener('click', () => wordEngine.handleHint());
 btnWmMic.addEventListener('click', () => wordEngine.startVoiceCheck());
-document.getElementById('btn-wm-close')!.addEventListener('click', () => {
-  wordEngine.close();
-  if (screenBusted.classList.contains('hidden')) {
-    world.setScreen('playing');
-  }
-});
+document.getElementById('btn-wm-close')!.addEventListener('click', () => closeWordBoostModal());
 
 // Shop Controls
 document.getElementById('btn-shop-close')!.addEventListener('click', () => {
   screenShop.classList.add('hidden');
-  world.setScreen('playing');
+  world?.setScreen('playing');
 });
 document.getElementById('btn-shop-sell')!.addEventListener('click', () => {
-  world.sellAllLoot();
+  world?.sellAllLoot();
   renderShop();
 });
 btnBuyTool.addEventListener('click', () => {
-  world.buyToolUpgrade();
+  world?.buyToolUpgrade();
   renderShop();
 });
-document.getElementById('btn-free-tool')!.addEventListener('click', () => {
-  screenShop.classList.add('hidden');
-  world.setScreen('word_boost');
-  wordEngine.startBoost('tool_boost', '⛏️ FREE TOOL UPGRADE!');
+btnFreeTool.addEventListener('click', () => {
+  if (world && world.state.toolLevel >= 1 && world.state.toolLevel < TOOLS.length - 1) {
+    openWordBoost('tool_boost', '⛏️ FREE TOOL UPGRADE!');
+  }
 });
 document.getElementById('btn-free-bag')!.addEventListener('click', () => {
-  screenShop.classList.add('hidden');
-  world.setScreen('word_boost');
-  wordEngine.startBoost('bag', '🎒 +5 FREE BACKPACK SLOTS!');
+  openWordBoost('bag', '🎒 +5 FREE BACKPACK SLOTS!');
 });
 btnBuyPass.addEventListener('click', () => {
-  world.buyFlightPass();
+  world?.buyFlightPass();
   renderShop();
 });
 
 // Guard Busted Controls
 document.getElementById('btn-busted-word')!.addEventListener('click', () => {
-  screenBusted.classList.add('hidden');
-  wordEngine.startBoost('escape_guard', '😎 DISTRACT GUARD & ESCAPE FREE!');
+  openWordBoost('escape_guard', '😎 DISTRACT GUARD & ESCAPE FREE!');
 });
 document.getElementById('btn-busted-fine')!.addEventListener('click', () => {
+  bustedPending = false;
   screenBusted.classList.add('hidden');
-  world.payGuardFine();
+  world?.payGuardFine();
 });
 
 // Utility Controls
@@ -541,37 +634,62 @@ function connectHostWs(): void {
       return;
     }
 
+    if (msg.type === 'controller_left') {
+      if (msg.slot === 1) world?.clearRemoteMove();
+      return;
+    }
+
+    if (!world) return;
+
     if (msg.type === 'ctrl_move') {
-      world.applyRemoteMove(msg.moveX, msg.moveY, msg.lookDX, msg.lookDY);
-    } else if (msg.type === 'ctrl_action') {
-      if (msg.action === 'start') world.startNewGame();
-      else if (msg.action === 'interact') world.triggerPrimaryInteract();
-      else if (msg.action === 'rug') world.toggleRugQuick();
-      else if (msg.action === 'stow') world.toggleStowTool();
-      else if (msg.action === 'boost_energy') {
-        world.setScreen('word_boost');
-        wordEngine.startBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
-      } else if (msg.action === 'boost_coins') {
-        world.setScreen('word_boost');
-        wordEngine.startBoost('coins', '🪙 +35 FREE COINS!');
-      } else if (msg.action === 'distract_guard') {
-        world.setScreen('word_boost');
-        wordEngine.startBoost('distract_guard', '📢 P2 DISTRACT GUARD (+10s SAFE!)');
-      } else if (msg.action === 'send_energy') {
-        world.setScreen('word_boost');
-        wordEngine.startBoost('energy', '⚡ P2 SEND FULL ENERGY TO P1!');
+      // Only P1 phone drives 3D movement/camera!
+      if (msg.slot === 1 && world.state.screen === 'playing') {
+        world.applyRemoteMove(msg.moveX, msg.moveY, msg.lookDX, msg.lookDY);
       }
-    } else if (msg.type === 'word_input') {
+      return;
+    }
+
+    if (msg.type === 'ctrl_action') {
+      const scr = world.state.screen;
+      const slot = msg.slot || 1;
+
+      if (msg.action === 'start') {
+        if (scr === 'title' || scr === 'victory') {
+          resetAndStartGame();
+        }
+        return;
+      }
+
+      if (msg.action === 'escape_guard' && scr === 'busted') {
+        openWordBoost('escape_guard', '😎 DISTRACT GUARD & ESCAPE FREE!');
+        return;
+      }
+
+      // Reject all in-game actions unless currently in 'playing'
+      if (scr !== 'playing') return;
+
+      if (slot === 1) {
+        if (msg.action === 'interact') world.triggerPrimaryInteract();
+        else if (msg.action === 'rug') world.toggleRugQuick();
+        else if (msg.action === 'stow') world.toggleStowTool();
+        else if (msg.action === 'boost_energy') openWordBoost('energy', '⚡ REFILL FULL ENERGY (FREE!)');
+        else if (msg.action === 'boost_coins') openWordBoost('coins', '🪙 +35 FREE COINS!');
+      } else if (slot === 2) {
+        if (msg.action === 'distract_guard') openWordBoost('distract_guard', '📢 P2 DISTRACT GUARD (+10s SAFE!)');
+        else if (msg.action === 'send_energy') openWordBoost('energy', '⚡ P2 SEND FULL ENERGY TO P1!');
+        else if (msg.action === 'boost_coins') openWordBoost('coins', '🪙 P2 SEND +35 COINS TO P1!');
+      }
+      return;
+    }
+
+    if (msg.type === 'word_input' && wordEngine.isActive()) {
       if (msg.kind === 'pick' && msg.index !== undefined) wordEngine.handlePick(msg.index);
       else if (msg.kind === 'letter' && msg.letter) wordEngine.handleLetter(msg.letter);
       else if (msg.kind === 'undo') wordEngine.handleUndo();
       else if (msg.kind === 'hint') wordEngine.handleHint();
       else if (msg.kind === 'hear') wordEngine.hearAudio();
       else if (msg.kind === 'skip_preview') wordEngine.skipPreview();
-      else if (msg.kind === 'close') {
-        wordEngine.close();
-        world.setScreen('playing');
-      }
+      else if (msg.kind === 'close') closeWordBoostModal();
     }
   });
 

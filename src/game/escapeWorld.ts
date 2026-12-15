@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BoostRewardType, GameScreen } from '../../shared/protocol.js';
 import { sfx } from './sfx.js';
 import {
   createChengduPosterTexture,
@@ -12,7 +13,7 @@ import {
 export interface ToolDef {
   level: number;
   name: string;
-  power: number; // % progress per normal dig
+  power: number;
   energyCost: number;
   price: number;
   desc: string;
@@ -20,7 +21,7 @@ export interface ToolDef {
 
 export const TOOLS: ToolDef[] = [
   { level: 0, name: 'Empty Hands', power: 0, energyCost: 0, price: 0, desc: 'Find a tool under the bed!' },
-  { level: 1, name: 'Metal Spoon', power: 4, energyCost: 5, price: 0, desc: 'Digs soft floor dirt (+4%)' },
+  { level: 1, name: 'Metal Spoon', power: 4, energyCost: 5, price: 0, desc: 'Starter tool found under the bed (+4%)' },
   { level: 2, name: 'Iron Shovel', power: 9, energyCost: 6, price: 35, desc: 'Fast clay & root digging (+9%)' },
   { level: 3, name: 'Golden Pickaxe', power: 16, energyCost: 6, price: 75, desc: 'Smashes deep bedrock (+16%)' },
   { level: 4, name: 'Cyber Laser Drill', power: 26, energyCost: 5, price: 130, desc: 'Ultimate tunnel cutter (+26%)' }
@@ -34,25 +35,21 @@ export interface LootItem {
 }
 
 const LOOT_TABLE: LootItem[][] = [
-  // Layer 0 (0-25%)
   [
     { id: 'nail', name: 'Rusty Nail', emoji: '🔩', value: 6 },
     { id: 'copper', name: 'Copper Coin', emoji: '🪙', value: 10 },
     { id: 'scrap', name: 'Old Map Scrap', emoji: '🗺️', value: 12 }
   ],
-  // Layer 1 (25-55%)
   [
     { id: 'bamboo', name: 'Jade Bamboo', emoji: '🎍', value: 16 },
     { id: 'watch', name: 'Silver Watch', emoji: '⌚', value: 20 },
     { id: 'badge', name: 'Panda Badge', emoji: '🐼', value: 24 }
   ],
-  // Layer 2 (55-85%)
   [
     { id: 'gold', name: 'Panda Gold Coin', emoji: '🏅', value: 30 },
     { id: 'gem', name: 'Blue Crystal', emoji: '💎', value: 36 },
     { id: 'gear', name: 'Turbo Gear', emoji: '⚙️', value: 32 }
   ],
-  // Layer 3 (85-100%)
   [
     { id: 'ticket', name: 'Golden Ticket', emoji: '🎫', value: 45 },
     { id: 'crown', name: 'Vault Relic', emoji: '👑', value: 55 }
@@ -60,23 +57,23 @@ const LOOT_TABLE: LootItem[][] = [
 ];
 
 export interface EscapeState {
-  screen: 'title' | 'playing' | 'word_boost' | 'shop' | 'victory';
+  screen: GameScreen;
   day: number;
-  minutes: number; // 540 = 09:00
+  minutes: number;
   energy: number;
   maxEnergy: number;
   coins: number;
   bag: LootItem[];
   bagMax: number;
-  tunnelPercent: number; // 0..100
-  toolLevel: number; // 0..4
+  tunnelPercent: number;
+  toolLevel: number;
   toolStowed: boolean;
   rugOpen: boolean;
   safeCracked: boolean;
   hasFlightPass: boolean;
   guardStatus: 'safe' | 'coming' | 'watching' | 'alert';
   guardDistance: number;
-  digCritPhase: number; // 0..1 oscillating sweet-spot cursor when looking at tunnel!
+  digCritPhase: number;
   interactTarget: string | null;
   interactPrompt: string | null;
   toastText: string;
@@ -86,10 +83,7 @@ export interface EscapeState {
 export interface WorldCallbacks {
   onStateChange: (state: EscapeState) => void;
   onOpenShop: () => void;
-  onTriggerWordBoost: (
-    rewardType: 'energy' | 'coins' | 'bag' | 'tool_boost' | 'escape_guard' | 'final_escape',
-    label: string
-  ) => void;
+  onTriggerWordBoost: (rewardType: BoostRewardType, label: string) => void;
   onCaughtByGuard: () => void;
   onEscapeVictory: () => void;
 }
@@ -104,14 +98,57 @@ interface DirtParticle {
 
 interface InteractableDef {
   id: string;
-  mesh: THREE.Object3D;
+  hitMeshes: THREE.Object3D[];
   outline: THREE.LineSegments;
   getPrompt: () => string | null;
+}
+
+interface Box2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+const OBSTACLE_BOXES: Box2D[] = [
+  // Bed footprint (center x=-2.05, z=0.65, width=1.5, depth=2.3)
+  { minX: -2.85, maxX: -1.25, minZ: -0.55, maxZ: 1.85 },
+  // Trade desk footprint (center x=2.0, z=-1.15, width=1.5, depth=0.9)
+  { minX: 1.22, maxX: 2.8, minZ: -1.65, maxZ: -0.65 }
+];
+
+function resolveCircleAABB(pos: THREE.Vector3, radius: number, box: Box2D): void {
+  const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
+  const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+  const dx = pos.x - closestX;
+  const dz = pos.z - closestZ;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq >= radius * radius) return;
+
+  if (distSq > 1e-6) {
+    const d = Math.sqrt(distSq);
+    const push = radius - d;
+    pos.x += (dx / d) * push;
+    pos.z += (dz / d) * push;
+  } else {
+    // Inside box: push out along minimum penetration axis
+    const penLeft = Math.abs(pos.x - box.minX);
+    const penRight = Math.abs(box.maxX - pos.x);
+    const penTop = Math.abs(pos.z - box.minZ);
+    const penBottom = Math.abs(box.maxZ - pos.z);
+    const m = Math.min(penLeft, penRight, penTop, penBottom);
+    if (m === penLeft) pos.x = box.minX - radius;
+    else if (m === penRight) pos.x = box.maxX + radius;
+    else if (m === penTop) pos.z = box.minZ - radius;
+    else pos.z = box.maxZ + radius;
+  }
 }
 
 export class EscapeWorld3D {
   private container: HTMLElement;
   private callbacks: WorldCallbacks;
+  private abortController = new AbortController();
 
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -119,17 +156,21 @@ export class EscapeWorld3D {
 
   private clock = new THREE.Clock();
   private rafId = 0;
+  private destroyed = false;
 
   // Player first-person movement
   private playerPos = new THREE.Vector3(0, 1.62, 1.45);
-  private yaw = 0; // looking toward -Z (iron bars & corridor)
+  private yaw = 0;
   private pitch = -0.06;
   private bobPhase = 0;
   private stepTimer = 0;
   private keys = new Set<string>();
   private draggingLook = false;
   private lastPointer = { x: 0, y: 0 };
+  private pointerDownTime = 0;
+  private pointerMovedDist = 0;
   private remoteMove = { x: 0, y: 0 };
+  private remoteMoveLastAt = 0;
 
   // Held 3D Tool Viewmodel attached to camera
   private toolPivot = new THREE.Group();
@@ -137,8 +178,9 @@ export class EscapeWorld3D {
   private swingTimer = 0;
   private recoilOffset = 0;
 
-  // World interactive meshes
+  // World interactive meshes & opaque occluders
   private interactables: InteractableDef[] = [];
+  private occluderMeshes: THREE.Object3D[] = [];
   private raycaster = new THREE.Raycaster();
   private rugGroup = new THREE.Group();
   private rugOpenLerp = 0;
@@ -149,23 +191,30 @@ export class EscapeWorld3D {
   private safeDoor!: THREE.Mesh;
   private traderMesh!: THREE.Group;
 
-  // Patrol Guard Robot outside the bars!
+  // Patrol Guard Robot outside bars
   private guardGroup = new THREE.Group();
   private guardSpotLight!: THREE.SpotLight;
   private guardBeamCone!: THREE.Mesh;
-  private guardPatrolTimer = 14; // starts far away, arrives ~14s later
+  private guardPatrolTimer = 14;
   private guardStopTimer = 0;
   private guardStepTimer = 0;
   private guardBustedCooldown = 0;
   private guardDistractTimer = 0;
   private guardRewardedPass = false;
 
-  // 3D particles
+  // 3D particles with reusable per-layer materials (zero per-dig GPU leak!)
   private dirtParticles: DirtParticle[] = [];
   private particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+  private dirtParticleMats: THREE.MeshStandardMaterial[] = [
+    new THREE.MeshStandardMaterial({ color: '#784c28', roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: '#9a5b2c', roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.5, emissive: '#0284c7', emissiveIntensity: 0.4 })
+  ];
 
-  // Escape Victory camera flight
+  // Escape Victory camera flight & tracked timeout
   private escapeAnimTimer = 0;
+  private escapeVictoryTimeout: number | null = null;
 
   public state: EscapeState = {
     screen: 'title',
@@ -228,18 +277,15 @@ export class EscapeWorld3D {
     const hemi = new THREE.HemisphereLight('#c7d2fe', '#334155', 0.85);
     this.scene.add(hemi);
 
-    // Ceiling fluorescent strip light in cell
     const cellLight = new THREE.PointLight('#fffbeb', 2.4, 11, 1.3);
     cellLight.position.set(0, 2.9, 0.2);
     cellLight.castShadow = true;
     this.scene.add(cellLight);
 
-    // Warm desk lamp glow
     const deskLamp = new THREE.PointLight('#fbbf24', 1.2, 5, 1.5);
     deskLamp.position.set(2.1, 1.35, -0.6);
     this.scene.add(deskLamp);
 
-    // Cool corridor overhead lights outside bars
     const corrLight1 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
     corrLight1.position.set(-3.2, 2.9, -4.4);
     this.scene.add(corrLight1);
@@ -249,7 +295,11 @@ export class EscapeWorld3D {
     this.scene.add(corrLight2);
   }
 
-  private addGlowOutline(obj: THREE.Object3D, boxSize: [number, number, number], offset: [number, number, number] = [0, 0, 0]): THREE.LineSegments {
+  private addGlowOutline(
+    obj: THREE.Object3D,
+    boxSize: [number, number, number],
+    offset: [number, number, number] = [0, 0, 0]
+  ): THREE.LineSegments {
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxSize[0], boxSize[1], boxSize[2]));
     const mat = new THREE.LineBasicMaterial({ color: '#22ff66', linewidth: 2 });
     const lines = new THREE.LineSegments(geo, mat);
@@ -272,14 +322,12 @@ export class EscapeWorld3D {
     const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
     const ironMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.78, roughness: 0.35 });
 
-    // Main floor (covers cell + outer corridor!)
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, -2.0);
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // Ceiling
     const ceiling = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 12),
       new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.95 })
@@ -288,7 +336,6 @@ export class EscapeWorld3D {
     ceiling.position.set(0, 3.2, -2.0);
     this.scene.add(ceiling);
 
-    // Ceiling fluorescent fixture
     const lampFixture = new THREE.Mesh(
       new THREE.BoxGeometry(1.5, 0.08, 0.28),
       new THREE.MeshBasicMaterial({ color: '#fef9c3' })
@@ -296,27 +343,24 @@ export class EscapeWorld3D {
     lampFixture.position.set(0, 3.15, 0.2);
     this.scene.add(lampFixture);
 
-    // Back wall (+Z = 3.0)
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.2, 0.2), wallMat);
     backWall.position.set(0, 1.6, 3.0);
     this.scene.add(backWall);
 
-    // Left wall (-X = -3.0)
     const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
     leftWall.position.set(-3.0, 1.6, 0);
     this.scene.add(leftWall);
 
-    // Right wall (+X = 3.0)
     const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
     rightWall.position.set(3.0, 1.6, 0);
     this.scene.add(rightWall);
 
-    // Corridor far wall (-Z = -6.8) with opposite cell doors!
+    this.occluderMeshes.push(backWall, leftWall, rightWall);
+
     const corrFarWall = new THREE.Mesh(new THREE.BoxGeometry(18, 3.2, 0.2), wallMat);
     corrFarWall.position.set(0, 1.6, -6.8);
     this.scene.add(corrFarWall);
 
-    // Opposite cell bars in corridor (just like Screenshot #2!)
     for (const oppX of [-3.4, 0, 3.4]) {
       const cellFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.7, 0.14), ironMat);
       cellFrame.position.set(oppX, 1.35, -6.65);
@@ -334,7 +378,6 @@ export class EscapeWorld3D {
       }
     }
 
-    // Front Cell Iron Bars (-Z = -2.6)
     const topRail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.18, 0.16), ironMat);
     topRail.position.set(0, 3.05, -2.6);
     this.scene.add(topRail);
@@ -348,7 +391,6 @@ export class EscapeWorld3D {
       this.scene.add(bar);
     }
 
-    // Escape Plan Poster on Right Wall
     const poster = new THREE.Mesh(
       new THREE.PlaneGeometry(1.45, 0.96),
       new THREE.MeshStandardMaterial({ map: posterTex, roughness: 0.6 })
@@ -357,7 +399,7 @@ export class EscapeWorld3D {
     poster.position.set(2.88, 1.95, 0.95);
     this.scene.add(poster);
 
-    // ===== 1. INTERACTABLE BED (Left side, just like Screenshot #2!) =====
+    // ===== 1. BED =====
     const bedGroup = new THREE.Group();
     bedGroup.position.set(-2.05, 0, 0.65);
 
@@ -397,12 +439,12 @@ export class EscapeWorld3D {
     pillow.position.set(0, 0.82, -0.78);
     bedGroup.add(pillow);
 
-    // Glowing spoon hint peeking under bed until collected
     const bedOutline = this.addGlowOutline(bedGroup, [1.62, 1.05, 2.42], [0, 0.52, 0]);
     this.scene.add(bedGroup);
+    this.occluderMeshes.push(mattress, blanket, bedFrame);
     this.interactables.push({
       id: 'bed',
-      mesh: bedGroup,
+      hitMeshes: [bedFrame, mattress, blanket, pillow],
       outline: bedOutline,
       getPrompt: () =>
         this.state.toolLevel === 0
@@ -410,12 +452,10 @@ export class EscapeWorld3D {
           : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)'
     });
 
-    // ===== 2. INTERACTABLE PANDA RUG & SECRET TUNNEL HOLE (Center Floor!) =====
-    // Secret underground shaft underneath the rug!
+    // ===== 2. SECRET TUNNEL & PANDA RUG =====
     const holeGroup = new THREE.Group();
-    holeGroup.position.set(0, 0.01, 0.0);
+    holeGroup.position.set(0, 0.01, -0.15);
 
-    // Dark tunnel pit cylinder (deepens visually as tunnelPercent rises!)
     this.holeMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.76, 0.68, 3.2, 20, 1, true),
       new THREE.MeshStandardMaterial({ map: dirtTex, side: THREE.BackSide, roughness: 0.95 })
@@ -425,16 +465,15 @@ export class EscapeWorld3D {
     holeGroup.add(this.holeMesh);
 
     const holeBottom = new THREE.Mesh(
-      new THREE.CircleGeometry(0.78, 20),
+      new THREE.CircleGeometry(0.84, 20),
       new THREE.MeshBasicMaterial({ color: '#05080f' })
     );
     holeBottom.rotation.x = -Math.PI / 2;
-    holeBottom.position.y = 0.005;
+    holeBottom.position.y = 0.008;
     holeGroup.add(holeBottom);
     this.holeRimMesh = holeBottom;
     this.holeRimMesh.visible = false;
 
-    // Dirt mound beside hole (grows as you dig!)
     this.dirtMound = new THREE.Mesh(
       new THREE.ConeGeometry(0.55, 0.34, 14),
       new THREE.MeshStandardMaterial({ color: '#6b4423', roughness: 0.95 })
@@ -443,7 +482,6 @@ export class EscapeWorld3D {
     this.dirtMound.scale.set(0.01, 0.01, 0.01);
     holeGroup.add(this.dirtMound);
 
-    // Wooden escape ladder rungs inside deep tunnel
     for (let r = 0; r < 6; r++) {
       const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.06), woodMat);
       rung.position.set(0, -0.35 - r * 0.42, -0.58);
@@ -452,19 +490,19 @@ export class EscapeWorld3D {
     this.ladderGroup.visible = false;
     holeGroup.add(this.ladderGroup);
 
-    const holeOutline = this.addGlowOutline(holeGroup, [1.65, 0.25, 1.65], [0, 0.12, 0]);
+    const holeOutline = this.addGlowOutline(holeGroup, [1.7, 0.25, 1.7], [0, 0.12, 0]);
     this.scene.add(holeGroup);
 
     this.interactables.push({
       id: 'tunnel',
-      mesh: holeGroup,
+      hitMeshes: [this.holeRimMesh, this.holeMesh],
       outline: holeOutline,
       getPrompt: () => {
         if (!this.state.rugOpen) return null;
         if (this.state.tunnelPercent >= 100) {
           return this.state.hasFlightPass
             ? '✈️ [F / Click] CRAWL OUT & FLY TO CHENGDU!'
-            : '🎫 Tunnel 100%! Buy the Flight Pass at the Trade Window!';
+            : '🎫 Tunnel 100%! Buy the Flight Pass at the Trade Desk!';
         }
         if (this.state.toolLevel === 0) return '⚠️ Get the Spoon under the Bed first!';
         const layerNames = ['Soft Floor', 'Bamboo Clay', 'Hard Bedrock', 'Airport Vault'];
@@ -473,8 +511,7 @@ export class EscapeWorld3D {
       }
     });
 
-    // Movable Panda Rug covering the hole
-    this.rugGroup.position.set(0, 0.025, 0.0);
+    this.rugGroup.position.set(0, 0.025, -0.15);
     const rugMesh = new THREE.Mesh(
       new THREE.BoxGeometry(2.1, 0.035, 1.65),
       new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.92 })
@@ -486,7 +523,7 @@ export class EscapeWorld3D {
 
     this.interactables.push({
       id: 'rug',
-      mesh: this.rugGroup,
+      hitMeshes: [rugMesh],
       outline: rugOutline,
       getPrompt: () =>
         this.state.rugOpen
@@ -494,7 +531,7 @@ export class EscapeWorld3D {
           : '🧶 [F / R] Roll Up Panda Rug to Reveal Floor!'
     });
 
-    // ===== 3. WORKBENCH & TRADE WINDOW (Right Front near bars!) =====
+    // ===== 3. TRADE DESK =====
     const deskGroup = new THREE.Group();
     deskGroup.position.set(2.0, 0, -1.15);
     const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.9), woodMat);
@@ -511,7 +548,6 @@ export class EscapeWorld3D {
       leg.position.set(lx, 0.425, lz);
       deskGroup.add(leg);
     }
-    // Glowing green trade lantern on desk
     const lantern = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.14, 0.28, 12),
       new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f59e0b', emissiveIntensity: 0.7 })
@@ -521,15 +557,15 @@ export class EscapeWorld3D {
 
     const deskOutline = this.addGlowOutline(deskGroup, [1.65, 1.25, 1.05], [0, 0.62, 0]);
     this.scene.add(deskGroup);
+    this.occluderMeshes.push(deskTop);
     this.interactables.push({
       id: 'shop',
-      mesh: deskGroup,
+      hitMeshes: [deskTop, lantern],
       outline: deskOutline,
       getPrompt: () =>
         `🛠️ [F / Click] TRADE & UPGRADE (Sell ${this.state.bag.length} Loot · Upgrade Tools!)`
     });
 
-    // Friendly NPC Cellmate Trader waving outside right bars
     this.traderMesh = new THREE.Group();
     this.traderMesh.position.set(2.15, 0, -3.25);
     const tBody = new THREE.Mesh(
@@ -552,7 +588,7 @@ export class EscapeWorld3D {
     this.traderMesh.add(tCap);
     this.scene.add(this.traderMesh);
 
-    // ===== 4. SECRET WALL SAFE (Back Right Wall!) =====
+    // ===== 4. SECRET WALL SAFE =====
     const safeGroup = new THREE.Group();
     safeGroup.position.set(2.74, 1.18, 2.2);
     const safeBody = new THREE.Mesh(
@@ -578,7 +614,7 @@ export class EscapeWorld3D {
     this.scene.add(safeGroup);
     this.interactables.push({
       id: 'safe',
-      mesh: safeGroup,
+      hitMeshes: [safeBody, this.safeDoor, dial],
       outline: safeOutline,
       getPrompt: () =>
         this.state.safeCracked
@@ -593,13 +629,23 @@ export class EscapeWorld3D {
 
     const silverMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.25 });
     const woodMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.18, emissive: '#b45309', emissiveIntensity: 0.25 });
-    const cyanMat = new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.85, metalness: 0.6, roughness: 0.2 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      metalness: 0.9,
+      roughness: 0.18,
+      emissive: '#b45309',
+      emissiveIntensity: 0.25
+    });
+    const cyanMat = new THREE.MeshStandardMaterial({
+      color: '#22d3ee',
+      emissive: '#06b6d4',
+      emissiveIntensity: 0.85,
+      metalness: 0.6,
+      roughness: 0.2
+    });
 
-    // Lv.0: Empty
     this.toolMeshes.push(new THREE.Group());
 
-    // Lv.1: Metal Spoon
     const spoon = new THREE.Group();
     const sHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.38, 8), silverMat);
     const sBowl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), silverMat);
@@ -609,7 +655,6 @@ export class EscapeWorld3D {
     spoon.rotation.set(-0.35, -0.2, 0.25);
     this.toolMeshes.push(spoon);
 
-    // Lv.2: Iron Shovel
     const shovel = new THREE.Group();
     const shHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.65, 10), woodMat);
     const shBlade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.03), silverMat);
@@ -618,7 +663,6 @@ export class EscapeWorld3D {
     shovel.rotation.set(-0.4, -0.25, 0.2);
     this.toolMeshes.push(shovel);
 
-    // Lv.3: Golden Pickaxe
     const pick = new THREE.Group();
     const pHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.68, 10), woodMat);
     const pHead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.06), goldMat);
@@ -633,9 +677,11 @@ export class EscapeWorld3D {
     pick.rotation.set(-0.32, -0.45, 0.15);
     this.toolMeshes.push(pick);
 
-    // Lv.4: Cyber Laser Drill
     const drill = new THREE.Group();
-    const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.34), new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.8, roughness: 0.3 }));
+    const dBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.16, 0.34),
+      new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.8, roughness: 0.3 })
+    );
     const dCone = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 10), cyanMat);
     dCone.rotation.x = -Math.PI / 2;
     dCone.position.z = -0.32;
@@ -667,7 +713,6 @@ export class EscapeWorld3D {
     head.position.y = 1.82;
     this.guardGroup.add(head);
 
-    // Glowing red robot visor
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.36, 0.12, 0.08),
       new THREE.MeshBasicMaterial({ color: '#ef4444' })
@@ -675,7 +720,6 @@ export class EscapeWorld3D {
     visor.position.set(0, 1.84, 0.2);
     this.guardGroup.add(visor);
 
-    // Legs
     for (const lx of [-0.18, 0.18]) {
       const leg = new THREE.Mesh(
         new THREE.BoxGeometry(0.2, 0.55, 0.24),
@@ -685,7 +729,6 @@ export class EscapeWorld3D {
       this.guardGroup.add(leg);
     }
 
-    // Volumetric-style glowing flashlight cone
     this.guardBeamCone = new THREE.Mesh(
       new THREE.ConeGeometry(1.25, 4.6, 18, 1, true),
       new THREE.MeshBasicMaterial({
@@ -710,74 +753,123 @@ export class EscapeWorld3D {
 
   private bindInput(): void {
     const dom = this.renderer.domElement;
+    const { signal } = this.abortController;
 
-    window.addEventListener('resize', () => {
-      const w = this.container.clientWidth || window.innerWidth;
-      const h = this.container.clientHeight || window.innerHeight;
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
-    });
+    window.addEventListener(
+      'resize',
+      () => {
+        const w = this.container.clientWidth || window.innerWidth;
+        const h = this.container.clientHeight || window.innerHeight;
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(w, h);
+      },
+      { signal }
+    );
 
-    window.addEventListener('keydown', (e) => {
-      if (this.state.screen !== 'playing') return;
-      this.keys.add(e.code);
-      sfx.unlock();
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.state.screen !== 'playing') return;
+        this.keys.add(e.code);
+        sfx.unlock();
 
-      if (e.code === 'KeyF' || e.code === 'Space') {
-        e.preventDefault();
-        this.triggerPrimaryInteract();
-      } else if (e.code === 'KeyR') {
-        this.toggleRugQuick();
-      } else if (e.code === 'KeyH') {
-        this.toggleStowTool();
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-    });
-
-    dom.addEventListener('mousedown', (e) => {
-      if (this.state.screen !== 'playing') return;
-      sfx.unlock();
-      if (e.button === 0) {
-        if (document.pointerLockElement === dom) {
+        if (e.repeat) return;
+        if (e.code === 'KeyF' || e.code === 'Space') {
+          e.preventDefault();
           this.triggerPrimaryInteract();
-        } else {
-          this.draggingLook = true;
-          this.lastPointer = { x: e.clientX, y: e.clientY };
-          // Also allow quick click to interact if looking directly at target!
-          if (this.state.interactTarget) {
+        } else if (e.code === 'KeyR') {
+          this.toggleRugQuick();
+        } else if (e.code === 'KeyH') {
+          this.toggleStowTool();
+        }
+      },
+      { signal }
+    );
+
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        this.keys.delete(e.code);
+      },
+      { signal }
+    );
+
+    window.addEventListener(
+      'blur',
+      () => {
+        this.keys.clear();
+        this.draggingLook = false;
+      },
+      { signal }
+    );
+
+    dom.addEventListener(
+      'mousedown',
+      (e) => {
+        if (this.state.screen !== 'playing') return;
+        sfx.unlock();
+        if (e.button === 0) {
+          if (document.pointerLockElement === dom) {
             this.triggerPrimaryInteract();
+          } else {
+            // Start drag-look only; decide on mouseup whether it was a click (<6px) or drag!
+            this.draggingLook = true;
+            this.lastPointer = { x: e.clientX, y: e.clientY };
+            this.pointerDownTime = performance.now();
+            this.pointerMovedDist = 0;
           }
         }
-      }
-    });
+      },
+      { signal }
+    );
 
-    dom.addEventListener('dblclick', () => {
-      if (this.state.screen === 'playing' && document.pointerLockElement !== dom) {
-        dom.requestPointerLock?.();
-      }
-    });
+    dom.addEventListener(
+      'dblclick',
+      () => {
+        if (this.state.screen === 'playing' && document.pointerLockElement !== dom) {
+          dom.requestPointerLock?.();
+        }
+      },
+      { signal }
+    );
 
-    window.addEventListener('mouseup', () => {
-      this.draggingLook = false;
-    });
+    window.addEventListener(
+      'mouseup',
+      (e) => {
+        if (e.button !== 0 || !this.draggingLook) return;
+        this.draggingLook = false;
+        const dur = performance.now() - this.pointerDownTime;
+        if (
+          this.state.screen === 'playing' &&
+          this.pointerMovedDist < 6 &&
+          dur < 360 &&
+          this.state.interactTarget
+        ) {
+          this.triggerPrimaryInteract();
+        }
+      },
+      { signal }
+    );
 
-    window.addEventListener('mousemove', (e) => {
-      if (this.state.screen !== 'playing') return;
-      if (document.pointerLockElement === dom) {
-        this.yaw -= e.movementX * 0.0024;
-        this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0022));
-      } else if (this.draggingLook) {
-        const dx = e.clientX - this.lastPointer.x;
-        const dy = e.clientY - this.lastPointer.y;
-        this.lastPointer = { x: e.clientX, y: e.clientY };
-        this.yaw -= dx * 0.0042;
-        this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0038));
-      }
-    });
+    window.addEventListener(
+      'mousemove',
+      (e) => {
+        if (this.state.screen !== 'playing') return;
+        if (document.pointerLockElement === dom) {
+          this.yaw -= e.movementX * 0.0024;
+          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0022));
+        } else if (this.draggingLook) {
+          const dx = e.clientX - this.lastPointer.x;
+          const dy = e.clientY - this.lastPointer.y;
+          this.lastPointer = { x: e.clientX, y: e.clientY };
+          this.pointerMovedDist += Math.hypot(dx, dy);
+          this.yaw -= dx * 0.0042;
+          this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0038));
+        }
+      },
+      { signal }
+    );
   }
 
   public requestPointerLock(): void {
@@ -795,25 +887,46 @@ export class EscapeWorld3D {
   public applyRemoteMove(moveX: number, moveY: number, lookDX: number, lookDY: number): void {
     this.remoteMove.x = moveX;
     this.remoteMove.y = moveY;
+    this.remoteMoveLastAt = performance.now();
     if (this.state.screen === 'playing') {
       this.yaw -= lookDX * 0.006;
       this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - lookDY * 0.005));
     }
   }
 
-  public setScreen(screen: EscapeState['screen']): void {
+  public clearRemoteMove(): void {
+    this.remoteMove.x = 0;
+    this.remoteMove.y = 0;
+    this.remoteMoveLastAt = 0;
+  }
+
+  public setScreen(screen: GameScreen): void {
     this.state.screen = screen;
     if (screen !== 'playing') {
       this.releasePointerLock();
       this.keys.clear();
-      this.remoteMove = { x: 0, y: 0 };
+      this.draggingLook = false;
+      this.clearRemoteMove();
     }
     this.emitState();
   }
 
+  public cancelPendingEscapeTimer(): void {
+    if (this.escapeVictoryTimeout !== null) {
+      window.clearTimeout(this.escapeVictoryTimeout);
+      this.escapeVictoryTimeout = null;
+    }
+    this.escapeAnimTimer = 0;
+  }
+
   public startNewGame(): void {
     sfx.unlock();
-    this.playerPos.set(0, 1.62, 1.45);
+    this.cancelPendingEscapeTimer();
+    this.clearRemoteMove();
+    this.keys.clear();
+    this.draggingLook = false;
+
+    this.playerPos.set(0, 1.62, 1.35);
     this.yaw = 0.25;
     this.pitch = -0.14;
     this.state = {
@@ -843,8 +956,11 @@ export class EscapeWorld3D {
     this.guardPatrolTimer = 18;
     this.guardStopTimer = 0;
     this.guardDistractTimer = 0;
-    this.escapeAnimTimer = 0;
+    this.guardBustedCooldown = 0;
+    this.guardRewardedPass = false;
+    this.guardGroup.position.set(-8.5, 0, -4.1);
     this.safeDoor.rotation.y = 0;
+    this.rugOpenLerp = 0;
     this.refreshToolViewmodel();
     this.refreshTunnelVisuals();
     this.emitState();
@@ -877,7 +993,7 @@ export class EscapeWorld3D {
 
   public toggleRugQuick(): void {
     if (this.state.screen !== 'playing') return;
-    if (this.playerPos.distanceTo(new THREE.Vector3(0, 1.62, 0)) > 2.85) {
+    if (this.playerPos.distanceTo(new THREE.Vector3(0, 1.62, 0)) > 2.95) {
       this.showToast('Walk closer to the Panda Rug first!', '#fbbf24', 1.8);
       return;
     }
@@ -885,7 +1001,7 @@ export class EscapeWorld3D {
     sfx.playRug();
     this.refreshTunnelVisuals();
     this.showToast(
-      this.state.rugOpen ? 'Rug rolled up! Click tunnel to DIG!' : 'Rug closed! Hole safely hidden!',
+      this.state.rugOpen ? 'Rug rolled up! Look down at the hole & DIG!' : 'Rug closed! Hole safely hidden!',
       this.state.rugOpen ? '#38bdf8' : '#34d399',
       2.0
     );
@@ -949,9 +1065,8 @@ export class EscapeWorld3D {
     }
 
     if (target === 'safe' && !this.state.safeCracked) {
-      this.callbacks.onTriggerWordBoost('coins', '🔐 CRACK WALL SAFE (+50 COINS!)');
-      this.state.safeCracked = true;
-      this.safeDoor.rotation.y = -1.6;
+      // Do NOT crack safe or rotate door until the word challenge actually succeeds!
+      this.callbacks.onTriggerWordBoost('safe', '🔐 CRACK WALL SAFE (+50 COINS!)');
       return;
     }
   }
@@ -969,7 +1084,7 @@ export class EscapeWorld3D {
     const tool = TOOLS[this.state.toolLevel];
     if (this.state.energy < tool.energyCost) {
       sfx.playError();
-      this.showToast('Out of Energy! Tap ⚡ FREE REFILL (Learn 1 Word)!', '#fb923c', 2.5);
+      this.showToast('Out of Energy! Complete 1 English Word for FREE FULL ENERGY!', '#fb923c', 2.5);
       this.callbacks.onTriggerWordBoost('energy', '⚡ REFILL FULL ENERGY (50/50)');
       return;
     }
@@ -979,12 +1094,11 @@ export class EscapeWorld3D {
     this.swingTimer = 0.28;
     this.recoilOffset = 0.06;
 
-    // Sweet-spot crit check! (Middle green zone 0.38..0.62 = 2x SUPER DIG!)
     const isCrit = this.state.digCritPhase >= 0.38 && this.state.digCritPhase <= 0.62;
     const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
 
-    // Deeper bedrock slows weak tools -> motivates upgrading!
-    const layerResist = layer >= 2 && this.state.toolLevel < 3 ? 0.55 : layer >= 1 && this.state.toolLevel < 2 ? 0.7 : 1.0;
+    const layerResist =
+      layer >= 2 && this.state.toolLevel < 3 ? 0.55 : layer >= 1 && this.state.toolLevel < 2 ? 0.7 : 1.0;
     const gain = Math.max(2, Math.round(tool.power * layerResist * (isCrit ? 1.85 : 1)));
     this.state.tunnelPercent = Math.min(100, this.state.tunnelPercent + gain);
 
@@ -992,7 +1106,6 @@ export class EscapeWorld3D {
     this.spawnDirtBurst(layer, isCrit ? 16 : 9);
     this.refreshTunnelVisuals();
 
-    // Unearth treasure into backpack!
     const findChance = isCrit ? 0.78 : 0.45;
     if (Math.random() < findChance) {
       if (this.state.bag.length < this.state.bagMax) {
@@ -1021,11 +1134,10 @@ export class EscapeWorld3D {
   }
 
   private spawnDirtBurst(layer: number, count: number): void {
-    const colors = ['#784c28', '#9a5b2c', '#64748b', '#38bdf8'];
-    const mat = new THREE.MeshStandardMaterial({ color: colors[layer] || '#784c28', roughness: 0.9 });
+    const mat = this.dirtParticleMats[layer] || this.dirtParticleMats[0];
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.set((Math.random() - 0.5) * 0.5, 0.12, (Math.random() - 0.5) * 0.5);
+      m.position.set((Math.random() - 0.5) * 0.5, 0.12, -0.15 + (Math.random() - 0.5) * 0.5);
       this.scene.add(m);
       this.dirtParticles.push({
         mesh: m,
@@ -1045,7 +1157,6 @@ export class EscapeWorld3D {
     }
   }
 
-  // ===== SHOP & WORD BOOST REWARDS =====
   public sellAllLoot(): number {
     if (this.state.bag.length === 0) return 0;
     const total = this.state.bag.reduce((s, item) => s + item.value, 0);
@@ -1058,6 +1169,8 @@ export class EscapeWorld3D {
   }
 
   public buyToolUpgrade(): boolean {
+    // Player must grab the starter spoon from under the bed first (Lv.1)!
+    if (this.state.toolLevel < 1) return false;
     const next = TOOLS[this.state.toolLevel + 1];
     if (!next || this.state.coins < next.price) return false;
     this.state.coins -= next.price;
@@ -1080,30 +1193,33 @@ export class EscapeWorld3D {
     return true;
   }
 
-  public applyWordReward(
-    rewardType: 'energy' | 'coins' | 'bag' | 'tool_boost' | 'escape_guard' | 'distract_guard' | 'final_escape',
-    wordEn: string
-  ): void {
+  public applyWordReward(rewardType: BoostRewardType, wordEn: string): void {
     sfx.playUpgrade();
     if (rewardType === 'energy') {
       this.state.energy = this.state.maxEnergy;
       this.showToast(`⚡ "${wordEn}" -> FULL ENERGY (${this.state.maxEnergy}/${this.state.maxEnergy})!`, '#34d399', 2.8);
+    } else if (rewardType === 'safe') {
+      if (!this.state.safeCracked) {
+        this.state.safeCracked = true;
+        this.safeDoor.rotation.y = -1.6;
+        this.state.coins += 50;
+        this.showToast(`🔐 SAFE CRACKED ("${wordEn}")! +50 COINS!`, '#fde047', 3.2);
+      }
     } else if (rewardType === 'coins') {
-      const bonus = this.state.safeCracked ? 50 : 35;
-      this.state.coins += bonus;
-      this.showToast(`🪙 "${wordEn}" -> +${bonus} FREE COINS!`, '#fde047', 2.8);
+      this.state.coins += 35;
+      this.showToast(`🪙 "${wordEn}" -> +35 FREE COINS!`, '#fde047', 2.8);
     } else if (rewardType === 'bag') {
       this.state.bagMax += 5;
       this.showToast(`🎒 BACKPACK EXPANDED! Now holds ${this.state.bagMax} items!`, '#38bdf8', 3.0);
     } else if (rewardType === 'tool_boost') {
-      if (this.state.toolLevel < TOOLS.length - 1) {
+      if (this.state.toolLevel >= 1 && this.state.toolLevel < TOOLS.length - 1) {
         this.state.toolLevel += 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
         this.showToast(`⛏️ FREE UPGRADE! Unlocked ${TOOLS[this.state.toolLevel].name}!`, '#fde047', 3.2);
       } else {
-        this.state.coins += 50;
-        this.showToast('⚡ Tool already MAX! +50 Bonus Coins!', '#fde047', 2.5);
+        this.state.coins += 40;
+        this.showToast('⚡ +40 Bonus Coins!', '#fde047', 2.5);
       }
     } else if (rewardType === 'escape_guard') {
       this.guardBustedCooldown = 8;
@@ -1119,10 +1235,13 @@ export class EscapeWorld3D {
       this.guardStopTimer = 0;
       this.showToast('📢 P2 Partner distracted the Guard (+10s safe)!', '#fbbf24', 3.0);
     } else if (rewardType === 'final_escape') {
-      this.escapeAnimTimer = 2.4;
+      this.cancelPendingEscapeTimer();
+      this.escapeAnimTimer = 2.2;
       sfx.playVictory();
       this.showToast('✈️ BREAKOUT SUCCESS! FLYING TO CHENGDU!', '#fde047', 4.0);
-      setTimeout(() => {
+      this.escapeVictoryTimeout = window.setTimeout(() => {
+        this.escapeVictoryTimeout = null;
+        if (this.destroyed) return;
         this.setScreen('victory');
         this.callbacks.onEscapeVictory();
       }, 2200);
@@ -1156,6 +1275,7 @@ export class EscapeWorld3D {
 
   // ==================== MAIN 60FPS LOOP ====================
   private loop = (): void => {
+    if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
 
@@ -1168,14 +1288,13 @@ export class EscapeWorld3D {
     }
 
     if (this.escapeAnimTimer > 0) {
-      this.escapeAnimTimer -= dt;
+      this.escapeAnimTimer = Math.max(0, this.escapeAnimTimer - dt);
       this.camera.position.y -= dt * 1.4;
       this.camera.position.z -= dt * 2.5;
       this.renderer.render(this.scene, this.camera);
       return;
     }
 
-    // Animate NPC trader idle bob
     this.traderMesh.position.y = Math.sin(performance.now() * 0.003) * 0.04;
 
     if (this.state.screen === 'playing') {
@@ -1183,12 +1302,11 @@ export class EscapeWorld3D {
       this.updateRugAnim(dt);
       this.updateToolAnim(dt);
       this.updatePatrolGuard(dt);
-      this.updateRaycast(dt);
+      this.updateRaycast();
     }
 
     this.updateParticles(dt);
 
-    // Update camera transform
     this.camera.position.copy(this.playerPos);
     this.camera.position.y += Math.sin(this.bobPhase) * 0.045 - this.recoilOffset;
     this.camera.rotation.order = 'YXZ';
@@ -1205,7 +1323,15 @@ export class EscapeWorld3D {
   };
 
   private updateMovement(dt: number): void {
-    // Keyboard Q/E smooth turn helper (great for Mac trackpads!)
+    // Safety dead-man timeout: if remote phone disconnects/backgrounds while holding stick, stop walking!
+    if (
+      (this.remoteMove.x !== 0 || this.remoteMove.y !== 0) &&
+      this.remoteMoveLastAt > 0 &&
+      performance.now() - this.remoteMoveLastAt > 650
+    ) {
+      this.clearRemoteMove();
+    }
+
     if (this.keys.has('KeyQ')) this.yaw += 2.1 * dt;
     if (this.keys.has('KeyE')) this.yaw -= 2.1 * dt;
 
@@ -1233,16 +1359,12 @@ export class EscapeWorld3D {
       const dx = (-sin * fwd + cos * strafe) * speed * dt;
       const dz = (-cos * fwd - sin * strafe) * speed * dt;
 
-      this.playerPos.x = Math.max(-2.35, Math.min(2.35, this.playerPos.x + dx));
-      this.playerPos.z = Math.max(-2.05, Math.min(2.45, this.playerPos.z + dz));
+      this.playerPos.x = Math.max(-2.48, Math.min(2.48, this.playerPos.x + dx));
+      this.playerPos.z = Math.max(-2.12, Math.min(2.48, this.playerPos.z + dz));
 
-      // Keep out of bed footprint
-      if (this.playerPos.x < -1.15 && this.playerPos.z > -0.55 && this.playerPos.z < 1.85) {
-        this.playerPos.x = -1.15;
-      }
-      // Keep out of desk footprint
-      if (this.playerPos.x > 1.15 && this.playerPos.z < -0.55 && this.playerPos.z > -1.8) {
-        this.playerPos.x = 1.15;
+      // Smooth circle-vs-AABB obstacle resolution for Bed & Desk (no teleport snapping!)
+      for (const box of OBSTACLE_BOXES) {
+        resolveCircleAABB(this.playerPos, 0.34, box);
       }
 
       this.bobPhase += dt * 10.5;
@@ -1253,17 +1375,16 @@ export class EscapeWorld3D {
       }
     }
 
-    // Sweet-spot dig cursor oscillates smoothly
     this.state.digCritPhase = 0.5 + Math.sin(performance.now() * 0.0055) * 0.5;
   }
 
   private updateRugAnim(dt: number): void {
     const target = this.state.rugOpen ? 1 : 0;
     this.rugOpenLerp += (target - this.rugOpenLerp) * Math.min(1, dt * 10);
-    // Rolls neatly toward the back wall when open!
-    this.rugGroup.position.z = this.rugOpenLerp * 1.48;
-    this.rugGroup.scale.z = 1 - this.rugOpenLerp * 0.72;
-    this.rugGroup.position.y = 0.025 + this.rugOpenLerp * 0.08;
+    // Rolls cleanly toward back wall (z = 2.05) well clear of the tunnel opening at z = -0.15!
+    this.rugGroup.position.z = -0.15 + this.rugOpenLerp * 2.2;
+    this.rugGroup.scale.z = 1 - this.rugOpenLerp * 0.78;
+    this.rugGroup.position.y = 0.025 + this.rugOpenLerp * 0.09;
   }
 
   private updateToolAnim(dt: number): void {
@@ -1278,7 +1399,6 @@ export class EscapeWorld3D {
       this.toolPivot.position.z = -0.62;
     }
 
-    // Spin laser drill cone continuously!
     const drill = this.toolMeshes[4];
     if (drill && drill.visible) {
       drill.children[1].rotation.y += dt * 14;
@@ -1296,19 +1416,17 @@ export class EscapeWorld3D {
     }
 
     if (this.guardStopTimer > 0) {
-      // Guard stopped right outside our iron bars inspecting our cell!
       this.guardStopTimer -= dt;
       this.guardGroup.rotation.y = Math.sin(performance.now() * 0.0025) * 0.55;
       this.state.guardStatus = 'watching';
       this.state.guardDistance = 0;
 
-      // Stealth check! Exposed hole OR visible tool when guard looks!
       const caught = this.state.rugOpen || (this.state.toolLevel > 0 && !this.state.toolStowed);
       if (caught && this.guardBustedCooldown <= 0) {
         this.state.guardStatus = 'alert';
         this.guardBustedCooldown = 5;
         sfx.playAlarm();
-        this.setScreen('word_boost');
+        this.setScreen('busted');
         this.callbacks.onCaughtByGuard();
         return;
       }
@@ -1324,14 +1442,12 @@ export class EscapeWorld3D {
 
     this.guardPatrolTimer -= dt;
     if (this.guardPatrolTimer <= 0) {
-      // Walk from -8.5 -> 0 -> pause -> +8.5 -> reset
       this.guardGroup.position.x += dt * 2.2;
       this.guardGroup.rotation.y = Math.PI / 2;
 
       const distToCenter = Math.abs(this.guardGroup.position.x);
       this.state.guardDistance = Math.round(distToCenter);
 
-      // Spatial footsteps!
       this.guardStepTimer -= dt;
       if (this.guardStepTimer <= 0 && distToCenter < 7) {
         this.guardStepTimer = 0.52;
@@ -1361,21 +1477,37 @@ export class EscapeWorld3D {
     }
   }
 
-  private updateRaycast(_dt: number): void {
+  private updateRaycast(): void {
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
     this.raycaster.far = 3.8;
 
+    // Determine nearest opaque occluder distance
+    const occHits = this.raycaster.intersectObjects(this.occluderMeshes, false);
+    const nearestOccluderDist = occHits.length > 0 ? occHits[0].distance : Infinity;
+
     let bestId: string | null = null;
     let bestPrompt: string | null = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
 
     for (const item of this.interactables) {
       item.outline.visible = false;
       const prompt = item.getPrompt();
       if (!prompt) continue;
-      const hits = this.raycaster.intersectObject(item.mesh, true);
-      if (hits.length > 0 && hits[0].distance < bestDist) {
-        bestDist = hits[0].distance;
+
+      const visibleTargets = item.hitMeshes.filter((m) => m.visible);
+      if (visibleTargets.length === 0) continue;
+
+      const hits = this.raycaster.intersectObjects(visibleTargets, false);
+      if (hits.length === 0) continue;
+
+      const hitDist = hits[0].distance;
+      // Reject interactables hidden behind opaque walls/furniture (small 0.08m epsilon for own surface)
+      if (hitDist > nearestOccluderDist + 0.08) continue;
+
+      // Give open tunnel slight priority over rolled rug so digging is effortless!
+      const score = item.id === 'tunnel' && this.state.rugOpen ? hitDist - 0.35 : hitDist;
+      if (score < bestScore) {
+        bestScore = score;
         bestId = item.id;
         bestPrompt = prompt;
       }
@@ -1411,7 +1543,32 @@ export class EscapeWorld3D {
   }
 
   public destroy(): void {
+    this.destroyed = true;
     cancelAnimationFrame(this.rafId);
+    this.cancelPendingEscapeTimer();
+    this.abortController.abort();
+    this.releasePointerLock();
+
+    for (const p of this.dirtParticles) this.scene.remove(p.mesh);
+    this.dirtParticles = [];
+    this.particleGeo.dispose();
+    for (const m of this.dirtParticleMats) m.dispose();
+
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
+      const mat = (obj as THREE.Mesh).material;
+      if (Array.isArray(mat)) {
+        for (const m of mat) {
+          if ('map' in m && m.map) (m.map as THREE.Texture).dispose();
+          m.dispose();
+        }
+      } else if (mat) {
+        if ('map' in mat && mat.map) (mat.map as THREE.Texture).dispose();
+        mat.dispose();
+      }
+    });
+
     this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
 }

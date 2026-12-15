@@ -9,13 +9,14 @@ import { UNIT5_SENTENCES, UNIT5_WORDS, type UnitSentence, type UnitWord } from '
 
 export interface WordProgress {
   wordId: string;
-  stage: WordStage; // next stage to practice (1..4)
+  stage: WordStage;
   masteredCount: number;
   mistakes: number;
   lastSeenAt: number;
 }
 
 const STORAGE_KEY = 'escape_to_chengdu_learning_v1';
+const VALID_WORD_IDS = new Set(UNIT5_WORDS.map((w) => w.id));
 
 function shuffle<T>(arr: T[]): T[] {
   const c = [...arr];
@@ -34,6 +35,21 @@ function buildLetterPad(word: string): string[] {
     set.add(ch);
   }
   return shuffle(Array.from(set)).map((c) => c.toUpperCase());
+}
+
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
 }
 
 export class SpeechController {
@@ -79,28 +95,38 @@ export class SpeechController {
 
   public listenOnce(onResult: (transcript: string) => void, onEnd: () => void): (() => void) | null {
     if (!this.supportsMic()) return null;
-    const w = window as unknown as Record<string, new () => {
-      lang: string;
-      interimResults: boolean;
-      maxAlternatives: number;
-      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-      onerror: () => void;
-      onend: () => void;
-      start: () => void;
-      stop: () => void;
-    }>;
+    const w = window as unknown as Record<
+      string,
+      new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      }
+    >;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) return null;
+
+    let cancelled = false;
     const rec = new Ctor();
     rec.lang = 'en-US';
     rec.interimResults = false;
     rec.maxAlternatives = 3;
     rec.onresult = (e) => {
+      if (cancelled) return;
       const res = e.results[0];
       if (res && res[0]) onResult(res[0].transcript);
     };
-    rec.onerror = () => onEnd();
-    rec.onend = () => onEnd();
+    rec.onerror = () => {
+      if (!cancelled) onEnd();
+    };
+    rec.onend = () => {
+      if (!cancelled) onEnd();
+    };
     try {
       rec.start();
     } catch {
@@ -108,6 +134,7 @@ export class SpeechController {
       return null;
     }
     return () => {
+      cancelled = true;
       try {
         rec.stop();
       } catch {
@@ -144,6 +171,7 @@ export class ProgressiveWordEngine {
   private progress: Record<string, WordProgress> = {};
   private active: ActiveChallenge | null = null;
   private previewTimer: number | null = null;
+  private rewardTimeout: number | null = null;
   private stopMic: (() => void) | null = null;
   private seq = 1;
   private sentenceCursor = 0;
@@ -161,10 +189,31 @@ export class ProgressiveWordEngine {
   }
 
   private load(): void {
+    this.progress = {};
     if (typeof window === 'undefined') return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) this.progress = JSON.parse(raw);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+
+      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!VALID_WORD_IDS.has(key) || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+        const rec = val as Record<string, unknown>;
+        const rawStage = Number(rec.stage);
+        const stage: WordStage =
+          rawStage === 1 || rawStage === 2 || rawStage === 3 || rawStage === 4 ? rawStage : 1;
+        const masteredCount = Number.isFinite(Number(rec.masteredCount))
+          ? Math.max(0, Math.floor(Number(rec.masteredCount)))
+          : 0;
+        const mistakes = Number.isFinite(Number(rec.mistakes))
+          ? Math.max(0, Math.floor(Number(rec.mistakes)))
+          : 0;
+        const lastSeenAt = Number.isFinite(Number(rec.lastSeenAt))
+          ? Math.max(0, Number(rec.lastSeenAt))
+          : 0;
+        this.progress[key] = { wordId: key, stage, masteredCount, mistakes, lastSeenAt };
+      }
     } catch {
       this.progress = {};
     }
@@ -216,14 +265,11 @@ export class ProgressiveWordEngine {
 
   private pickNextWord(preferWeak = false): UnitWord {
     const now = Date.now();
-    // Focus on 4 active words at a time until they advance, mixed with spaced-review!
     const scored = UNIT5_WORDS.map((w, idx) => {
       const p = this.getProgress(w.id);
       const ageSec = p.lastSeenAt ? (now - p.lastSeenAt) / 1000 : 9999;
-      // Avoid immediate back-to-back repeat of the exact same word unless only option
       const cooldownPenalty = ageSec < 12 ? 1000 : 0;
       const weakBonus = preferWeak && p.mistakes > 0 ? -300 : p.mistakes > 0 ? -120 : 0;
-      // Prefer words currently in Stage 2 or 3 (in active learning loop) before introducing brand new Stage 1 words
       const inProgressBonus = p.stage === 2 || p.stage === 3 ? -80 : p.stage === 1 ? -40 + idx * 6 : 40;
       const reviewBonus = p.stage === 4 && ageSec > 90 ? -60 : 0;
       return { w, score: cooldownPenalty + weakBonus + inProgressBonus + reviewBonus - Math.min(ageSec, 60) * 0.4 };
@@ -239,11 +285,10 @@ export class ProgressiveWordEngine {
   public startBoost(rewardType: BoostRewardType, rewardLabel: string): void {
     this.clearTimers();
 
-    // Bag upgrade & Final Escape use full Unit 5 Sentence Assembly!
     if (rewardType === 'bag' || rewardType === 'final_escape') {
       const sentence =
         rewardType === 'final_escape'
-          ? UNIT5_SENTENCES[3] // "What a nice travel plan!"
+          ? UNIT5_SENTENCES[3]
           : UNIT5_SENTENCES[this.sentenceCursor % UNIT5_SENTENCES.length];
       this.sentenceCursor += 1;
 
@@ -270,7 +315,7 @@ export class ProgressiveWordEngine {
       return;
     }
 
-    const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost';
+    const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost' || rewardType === 'safe';
     const word = this.pickNextWord(preferWeak);
     const prog = this.getProgress(word.id);
     const stage: WordStage = prog.stage;
@@ -279,21 +324,15 @@ export class ProgressiveWordEngine {
     let previewSeconds = 0;
 
     if (stage === 1) {
-      // Stage 1: 3-second Illustrated Memory Card -> Listen & Match!
       previewSeconds = 3;
       options = shuffle([word.en, word.distractors[0], word.distractors[1]]);
     } else if (stage === 2) {
-      // Stage 2: Context Sentence Fill!
       options = shuffle([word.blankAnswer, word.distractors[0], word.distractors[1]]);
-    } else if (stage === 3) {
-      // Stage 3: Active Letter-by-Letter Spelling!
-      options = buildLetterPad(word.spellTarget);
     } else {
-      // Stage 4: Voice Pronounce OR Active Spelling Master Check!
       options = buildLetterPad(word.spellTarget);
     }
 
-    this.active = {
+    const challenge: ActiveChallenge = {
       id: `ch_${this.seq++}`,
       kind: 'word',
       word,
@@ -311,16 +350,20 @@ export class ProgressiveWordEngine {
       micListening: false,
       micTranscript: ''
     };
+    this.active = challenge;
 
     if (stage === 1) {
       speech.speak(`${word.en}. ${word.exampleSentence}`, 0.86);
       this.previewTimer = window.setInterval(() => {
-        if (!this.active) return;
-        this.active.previewSeconds -= 1;
-        if (this.active.previewSeconds <= 0) {
-          this.active.previewSeconds = 0;
+        if (this.active !== challenge) {
           this.clearTimers();
-          if (this.active.word) speech.speak(this.active.word.en, 0.9);
+          return;
+        }
+        challenge.previewSeconds -= 1;
+        if (challenge.previewSeconds <= 0) {
+          challenge.previewSeconds = 0;
+          this.clearTimers();
+          if (challenge.word) speech.speak(challenge.word.en, 0.9);
         }
         this.emit();
       }, 1000);
@@ -346,50 +389,71 @@ export class ProgressiveWordEngine {
     if (this.active.kind === 'sentence' && this.active.sentence) {
       speech.speak(this.active.sentence.fullSentence, 0.86);
     } else if (this.active.word) {
-      const txt =
-        this.active.stage === 2
-          ? this.active.word.exampleSentence
-          : this.active.word.en;
+      const txt = this.active.stage === 2 ? this.active.word.exampleSentence : this.active.word.en;
       speech.speak(txt, 0.86);
     }
   }
 
+  private matchesVoice(transcript: string, challenge: ActiveChallenge): boolean {
+    const cleanHeard = transcript.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanHeard) return false;
+
+    if (challenge.kind === 'word' && challenge.word) {
+      const target = challenge.word.spellTarget.toLowerCase();
+      const heardTokens = cleanHeard.split(' ').filter(Boolean);
+      const maxDist = target.length >= 5 ? 1 : 0;
+      return heardTokens.some((tok) => tok === target || editDistance(tok, target) <= maxDist);
+    }
+
+    if (challenge.kind === 'sentence' && challenge.sentence) {
+      const targetTokens = challenge.sentence.fullSentence
+        .toLowerCase()
+        .replace(/[^a-z\s]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      const heardSet = new Set(cleanHeard.split(' ').filter(Boolean));
+      const matched = targetTokens.filter((t) => heardSet.has(t)).length;
+      return targetTokens.length > 0 && matched / targetTokens.length >= 0.75;
+    }
+    return false;
+  }
+
   public startVoiceCheck(): void {
-    if (!this.active || this.active.solved) return;
+    const challenge = this.active;
+    if (!challenge || challenge.solved || challenge.previewSeconds > 0) return;
     if (this.stopMic) {
       this.stopMic();
       this.stopMic = null;
     }
-    const target =
-      this.active.kind === 'sentence'
-        ? this.active.sentence?.fullSentence || ''
-        : this.active.word?.en || '';
-    if (!target) return;
+    const targetText =
+      challenge.kind === 'sentence'
+        ? challenge.sentence?.fullSentence || ''
+        : challenge.word?.en || '';
+    if (!targetText) return;
 
-    this.active.micListening = true;
-    this.active.micTranscript = 'Listening... Speak clearly!';
+    const challengeId = challenge.id;
+    challenge.micListening = true;
+    challenge.micTranscript = 'Listening... Speak clearly!';
     this.emit();
 
     this.stopMic = speech.listenOnce(
       (transcript) => {
-        if (!this.active) return;
-        this.active.micTranscript = `Heard: "${transcript}"`;
-        const normHeard = transcript.toLowerCase().replace(/[^a-z ]/g, '').trim();
-        const normTarget = target.toLowerCase().replace(/[^a-z ]/g, '').trim();
-        if (normHeard.includes(normTarget) || normTarget.includes(normHeard) && normHeard.length >= 3) {
+        if (this.active !== challenge || challenge.id !== challengeId || challenge.solved) return;
+        challenge.micListening = false;
+        challenge.micTranscript = `Heard: "${transcript}"`;
+        if (this.matchesVoice(transcript, challenge)) {
           this.completeSuccess();
         } else {
-          this.active.errorFlash = true;
-          this.active.hintText = `Try saying "${target}" clearly, or spell it below!`;
-          speech.speak(target, 0.84);
+          challenge.errorFlash = true;
+          challenge.hintText = `Try saying "${targetText}" clearly, or spell it below!`;
+          speech.speak(targetText, 0.84);
           this.emit();
         }
       },
       () => {
-        if (this.active) {
-          this.active.micListening = false;
-          this.emit();
-        }
+        if (this.active !== challenge || challenge.id !== challengeId) return;
+        challenge.micListening = false;
+        this.emit();
       }
     );
   }
@@ -444,7 +508,6 @@ export class ProgressiveWordEngine {
         this.emit();
       }
     } else {
-      // Stage 3 or Stage 4 letter tap
       this.handleLetter(ch.options[index]);
     }
   }
@@ -507,9 +570,13 @@ export class ProgressiveWordEngine {
 
   private completeSuccess(): void {
     const ch = this.active;
-    if (!ch) return;
+    if (!ch || ch.solved) return;
     ch.solved = true;
     ch.errorFlash = false;
+    if (this.stopMic) {
+      this.stopMic();
+      this.stopMic = null;
+    }
 
     const spoken =
       ch.kind === 'sentence' && ch.sentence
@@ -529,9 +596,8 @@ export class ProgressiveWordEngine {
           p.masteredCount += 1;
         }
         if (p.mistakes > 0) p.mistakes -= 1;
-      } else {
-        // Had mistake/hint: stay at current stage (or step back from 4->3) for extra repetition!
-        if (p.stage === 4) p.stage = 3;
+      } else if (p.stage === 4) {
+        p.stage = 3;
       }
       this.save();
     }
@@ -539,7 +605,7 @@ export class ProgressiveWordEngine {
     this.emit();
     const reward = ch.rewardType;
     const label = ch.word?.en || ch.sentence?.fullSentence || '';
-    setTimeout(() => {
+    this.rewardTimeout = window.setTimeout(() => {
       if (this.active === ch) {
         this.clearTimers();
         this.active = null;
@@ -553,6 +619,10 @@ export class ProgressiveWordEngine {
     if (this.previewTimer !== null) {
       window.clearInterval(this.previewTimer);
       this.previewTimer = null;
+    }
+    if (this.rewardTimeout !== null) {
+      window.clearTimeout(this.rewardTimeout);
+      this.rewardTimeout = null;
     }
     if (this.stopMic) {
       this.stopMic();
