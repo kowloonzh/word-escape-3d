@@ -95,10 +95,25 @@
         </div>
       </div>
 
-      <!-- TITLE SCREEN (Comic-Book Cover Art from aistudio-draw!) -->
+      <!-- TITLE SCREEN (Clean PC / Mac Single-Screen Comic Cover) -->
       <div class="overlay title-overlay" id="screen-title">
         <div class="cover-bg"></div>
-        <div class="title-layout">
+        <!-- Subtle optional remote-pad toggle tucked in top-right corner -->
+        <button class="title-qr-toggle" id="btn-title-qr" title="Optional Phone Pad">📱 <span id="title-qr-count">0</span></button>
+        <div class="title-qr-card title-qr-popover hidden" id="title-qr-popover">
+          <div class="qr-card-head">
+            <span>📱 OPTIONAL PHONE PAD</span>
+            <span class="conn-pill" id="title-conn-pill">Optional</span>
+          </div>
+          <div class="qr-net-row hidden" id="title-net-row">
+            <button class="qr-net-btn active" id="btn-title-lan">LAN</button>
+            <button class="qr-net-btn" id="btn-title-ts">TS</button>
+          </div>
+          <div id="title-qr-svg" class="qr-box big"></div>
+          <div id="title-qr-url" class="qr-url">Generating QR...</div>
+        </div>
+
+        <div class="title-layout single-screen">
           <div class="title-hero">
             <div class="tag-row">
               <span class="badge cyan">3D FIRST-PERSON ESCAPE</span>
@@ -124,26 +139,14 @@
               <button class="btn-comic-primary" id="btn-start">▶ START ESCAPE</button>
               <button class="btn-comic-secondary" id="btn-word-book">📖 UNIT 5 WORD BOOK</button>
             </div>
-            <div class="title-controls">
-              PC / Mac: <code>WASD</code> Walk · <code>Drag Mouse / Q-E</code> Look · <code>F / Click</code> Dig & Use · <code>R</code> Rug · <code>H</code> Hide Tool
+            <div class="title-controls-grid">
+              <span class="ctrl-pill"><code>WASD</code> Walk</span>
+              <span class="ctrl-pill"><code>Drag / Q-E</code> Look</span>
+              <span class="ctrl-pill"><code>F / Click</code> Dig & Read</span>
+              <span class="ctrl-pill"><code>R</code> Rug</span>
+              <span class="ctrl-pill"><code>H</code> Hide Tool</span>
+              <span class="ctrl-pill"><code>A-Z</code> Spell Words</span>
             </div>
-          </div>
-
-          <div class="title-qr-card">
-            <div class="qr-card-head">
-              <span>📺 TV + 1P / 2P PHONE PADS</span>
-              <span class="conn-pill" id="title-conn-pill">Waiting for phone...</span>
-            </div>
-            <div class="qr-net-row hidden" id="title-net-row">
-              <button class="qr-net-btn active" id="btn-title-lan">LAN</button>
-              <button class="qr-net-btn" id="btn-title-ts">TS</button>
-            </div>
-            <div id="title-qr-svg" class="qr-box big"></div>
-            <div id="title-qr-url" class="qr-url">Generating LAN QR...</div>
-            <p class="qr-card-desc">
-              <strong>Phone #1</strong>: Walk, Look & Dig!<br />
-              <strong>Phone #2 (Co-op)</strong>: Watch Guard Radar & send Energy to P1!
-            </p>
           </div>
         </div>
       </div>

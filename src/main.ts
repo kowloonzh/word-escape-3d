@@ -57,6 +57,8 @@ const clueTip = document.getElementById('clue-tip')!;
 const titleQrSvg = document.getElementById('title-qr-svg')!;
 const titleQrUrl = document.getElementById('title-qr-url')!;
 const titleConnPill = document.getElementById('title-conn-pill')!;
+const titleQrPopover = document.getElementById('title-qr-popover')!;
+const titleQrCount = document.getElementById('title-qr-count')!;
 const qrPopover = document.getElementById('qr-popover')!;
 const qrPopSvg = document.getElementById('qr-pop-svg')!;
 const qrPopUrl = document.getElementById('qr-pop-url')!;
@@ -160,6 +162,7 @@ function hideAllModals(): void {
   screenBusted.classList.add('hidden');
   screenWordBook.classList.add('hidden');
   screenVictory.classList.add('hidden');
+  titleQrPopover.classList.add('hidden');
   activeClue = null;
 }
 
@@ -467,8 +470,8 @@ function renderWordModal(p: WordChallengePayload | null): void {
 
   wmHint.textContent = p.hintText || '';
   wmFootTip.textContent = isSpell
-    ? 'Type A-Z on keyboard, click letters, or tap on phone!'
-    : 'Click an option or press 1-6 · Phone synced!';
+    ? 'Type A-Z on your keyboard or click the letter buttons!'
+    : 'Click an option or press 1-6 on your keyboard!';
 
   const key = `${p.challengeId}|${p.previewActive}|${p.options.join('|')}`;
   if (key !== lastOptionsKey) {
@@ -767,6 +770,7 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = sfx.muted ? '🔇' : '🔊';
 });
 document.getElementById('btn-qr')!.addEventListener('click', () => qrPopover.classList.toggle('hidden'));
+document.getElementById('btn-title-qr')!.addEventListener('click', () => titleQrPopover.classList.toggle('hidden'));
 btnTitleLan.addEventListener('click', () => setQrNetMode('lan'));
 btnTitleTs.addEventListener('click', () => setQrNetMode('tailscale'));
 btnPopLan.addEventListener('click', () => setQrNetMode('lan'));
@@ -802,6 +806,7 @@ function connectHostWs(): void {
       }
       renderRoomQr();
       qrCount.textContent = String(msg.controllersConnected);
+      titleQrCount.textContent = String(msg.controllersConnected);
 
       if (msg.controllersConnected > 0) {
         titleConnPill.textContent = `✓ ${msg.controllersConnected} PHONE${msg.controllersConnected > 1 ? 'S' : ''} READY`;
