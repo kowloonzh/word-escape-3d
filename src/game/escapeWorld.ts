@@ -1,0 +1,1417 @@
+import * as THREE from 'three';
+import { sfx } from './sfx.js';
+import {
+  createChengduPosterTexture,
+  createConcreteWallTexture,
+  createFloorTexture,
+  createPandaRugTexture,
+  createTunnelDirtTexture,
+  createWoodTexture
+} from './textures.js';
+
+export interface ToolDef {
+  level: number;
+  name: string;
+  power: number; // % progress per normal dig
+  energyCost: number;
+  price: number;
+  desc: string;
+}
+
+export const TOOLS: ToolDef[] = [
+  { level: 0, name: 'Empty Hands', power: 0, energyCost: 0, price: 0, desc: 'Find a tool under the bed!' },
+  { level: 1, name: 'Metal Spoon', power: 4, energyCost: 5, price: 0, desc: 'Digs soft floor dirt (+4%)' },
+  { level: 2, name: 'Iron Shovel', power: 9, energyCost: 6, price: 35, desc: 'Fast clay & root digging (+9%)' },
+  { level: 3, name: 'Golden Pickaxe', power: 16, energyCost: 6, price: 75, desc: 'Smashes deep bedrock (+16%)' },
+  { level: 4, name: 'Cyber Laser Drill', power: 26, energyCost: 5, price: 130, desc: 'Ultimate tunnel cutter (+26%)' }
+];
+
+export interface LootItem {
+  id: string;
+  name: string;
+  emoji: string;
+  value: number;
+}
+
+const LOOT_TABLE: LootItem[][] = [
+  // Layer 0 (0-25%)
+  [
+    { id: 'nail', name: 'Rusty Nail', emoji: '🔩', value: 6 },
+    { id: 'copper', name: 'Copper Coin', emoji: '🪙', value: 10 },
+    { id: 'scrap', name: 'Old Map Scrap', emoji: '🗺️', value: 12 }
+  ],
+  // Layer 1 (25-55%)
+  [
+    { id: 'bamboo', name: 'Jade Bamboo', emoji: '🎍', value: 16 },
+    { id: 'watch', name: 'Silver Watch', emoji: '⌚', value: 20 },
+    { id: 'badge', name: 'Panda Badge', emoji: '🐼', value: 24 }
+  ],
+  // Layer 2 (55-85%)
+  [
+    { id: 'gold', name: 'Panda Gold Coin', emoji: '🏅', value: 30 },
+    { id: 'gem', name: 'Blue Crystal', emoji: '💎', value: 36 },
+    { id: 'gear', name: 'Turbo Gear', emoji: '⚙️', value: 32 }
+  ],
+  // Layer 3 (85-100%)
+  [
+    { id: 'ticket', name: 'Golden Ticket', emoji: '🎫', value: 45 },
+    { id: 'crown', name: 'Vault Relic', emoji: '👑', value: 55 }
+  ]
+];
+
+export interface EscapeState {
+  screen: 'title' | 'playing' | 'word_boost' | 'shop' | 'victory';
+  day: number;
+  minutes: number; // 540 = 09:00
+  energy: number;
+  maxEnergy: number;
+  coins: number;
+  bag: LootItem[];
+  bagMax: number;
+  tunnelPercent: number; // 0..100
+  toolLevel: number; // 0..4
+  toolStowed: boolean;
+  rugOpen: boolean;
+  safeCracked: boolean;
+  hasFlightPass: boolean;
+  guardStatus: 'safe' | 'coming' | 'watching' | 'alert';
+  guardDistance: number;
+  digCritPhase: number; // 0..1 oscillating sweet-spot cursor when looking at tunnel!
+  interactTarget: string | null;
+  interactPrompt: string | null;
+  toastText: string;
+  toastColor: string;
+}
+
+export interface WorldCallbacks {
+  onStateChange: (state: EscapeState) => void;
+  onOpenShop: () => void;
+  onTriggerWordBoost: (
+    rewardType: 'energy' | 'coins' | 'bag' | 'tool_boost' | 'escape_guard' | 'final_escape',
+    label: string
+  ) => void;
+  onCaughtByGuard: () => void;
+  onEscapeVictory: () => void;
+}
+
+interface DirtParticle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+}
+
+interface InteractableDef {
+  id: string;
+  mesh: THREE.Object3D;
+  outline: THREE.LineSegments;
+  getPrompt: () => string | null;
+}
+
+export class EscapeWorld3D {
+  private container: HTMLElement;
+  private callbacks: WorldCallbacks;
+
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+
+  private clock = new THREE.Clock();
+  private rafId = 0;
+
+  // Player first-person movement
+  private playerPos = new THREE.Vector3(0, 1.62, 1.45);
+  private yaw = 0; // looking toward -Z (iron bars & corridor)
+  private pitch = -0.06;
+  private bobPhase = 0;
+  private stepTimer = 0;
+  private keys = new Set<string>();
+  private draggingLook = false;
+  private lastPointer = { x: 0, y: 0 };
+  private remoteMove = { x: 0, y: 0 };
+
+  // Held 3D Tool Viewmodel attached to camera
+  private toolPivot = new THREE.Group();
+  private toolMeshes: THREE.Group[] = [];
+  private swingTimer = 0;
+  private recoilOffset = 0;
+
+  // World interactive meshes
+  private interactables: InteractableDef[] = [];
+  private raycaster = new THREE.Raycaster();
+  private rugGroup = new THREE.Group();
+  private rugOpenLerp = 0;
+  private holeMesh!: THREE.Mesh;
+  private holeRimMesh!: THREE.Mesh;
+  private ladderGroup = new THREE.Group();
+  private dirtMound!: THREE.Mesh;
+  private safeDoor!: THREE.Mesh;
+  private traderMesh!: THREE.Group;
+
+  // Patrol Guard Robot outside the bars!
+  private guardGroup = new THREE.Group();
+  private guardSpotLight!: THREE.SpotLight;
+  private guardBeamCone!: THREE.Mesh;
+  private guardPatrolTimer = 14; // starts far away, arrives ~14s later
+  private guardStopTimer = 0;
+  private guardStepTimer = 0;
+  private guardBustedCooldown = 0;
+  private guardDistractTimer = 0;
+  private guardRewardedPass = false;
+
+  // 3D particles
+  private dirtParticles: DirtParticle[] = [];
+  private particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+
+  // Escape Victory camera flight
+  private escapeAnimTimer = 0;
+
+  public state: EscapeState = {
+    screen: 'title',
+    day: 1,
+    minutes: 9 * 60,
+    energy: 50,
+    maxEnergy: 50,
+    coins: 15,
+    bag: [],
+    bagMax: 5,
+    tunnelPercent: 0,
+    toolLevel: 0,
+    toolStowed: false,
+    rugOpen: false,
+    safeCracked: false,
+    hasFlightPass: false,
+    guardStatus: 'safe',
+    guardDistance: 12,
+    digCritPhase: 0,
+    interactTarget: null,
+    interactPrompt: null,
+    toastText: '',
+    toastColor: '#34d399'
+  };
+
+  private toastTimer = 0;
+  private hudThrottle = 0;
+
+  constructor(container: HTMLElement, callbacks: WorldCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#0c111b');
+    this.scene.fog = new THREE.Fog('#0c111b', 8, 22);
+
+    const w = container.clientWidth || 1280;
+    const h = container.clientHeight || 720;
+    this.camera = new THREE.PerspectiveCamera(72, w / h, 0.08, 40);
+    this.camera.position.copy(this.playerPos);
+    this.scene.add(this.camera);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.buildLighting();
+    this.buildEnvironment();
+    this.buildHeldTools();
+    this.buildPatrolGuard();
+    this.bindInput();
+
+    this.loop();
+  }
+
+  private buildLighting(): void {
+    const hemi = new THREE.HemisphereLight('#c7d2fe', '#334155', 0.85);
+    this.scene.add(hemi);
+
+    // Ceiling fluorescent strip light in cell
+    const cellLight = new THREE.PointLight('#fffbeb', 2.4, 11, 1.3);
+    cellLight.position.set(0, 2.9, 0.2);
+    cellLight.castShadow = true;
+    this.scene.add(cellLight);
+
+    // Warm desk lamp glow
+    const deskLamp = new THREE.PointLight('#fbbf24', 1.2, 5, 1.5);
+    deskLamp.position.set(2.1, 1.35, -0.6);
+    this.scene.add(deskLamp);
+
+    // Cool corridor overhead lights outside bars
+    const corrLight1 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
+    corrLight1.position.set(-3.2, 2.9, -4.4);
+    this.scene.add(corrLight1);
+
+    const corrLight2 = new THREE.PointLight('#93c5fd', 2.2, 14, 1.2);
+    corrLight2.position.set(3.2, 2.9, -4.4);
+    this.scene.add(corrLight2);
+  }
+
+  private addGlowOutline(obj: THREE.Object3D, boxSize: [number, number, number], offset: [number, number, number] = [0, 0, 0]): THREE.LineSegments {
+    const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxSize[0], boxSize[1], boxSize[2]));
+    const mat = new THREE.LineBasicMaterial({ color: '#22ff66', linewidth: 2 });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.position.set(offset[0], offset[1], offset[2]);
+    lines.visible = false;
+    obj.add(lines);
+    return lines;
+  }
+
+  private buildEnvironment(): void {
+    const wallTex = createConcreteWallTexture();
+    const floorTex = createFloorTexture();
+    const woodTex = createWoodTexture();
+    const rugTex = createPandaRugTexture();
+    const dirtTex = createTunnelDirtTexture();
+    const posterTex = createChengduPosterTexture();
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.88 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.78, roughness: 0.35 });
+
+    // Main floor (covers cell + outer corridor!)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -2.0);
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    // Ceiling
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 12),
+      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.95 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 3.2, -2.0);
+    this.scene.add(ceiling);
+
+    // Ceiling fluorescent fixture
+    const lampFixture = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.08, 0.28),
+      new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+    );
+    lampFixture.position.set(0, 3.15, 0.2);
+    this.scene.add(lampFixture);
+
+    // Back wall (+Z = 3.0)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.2, 0.2), wallMat);
+    backWall.position.set(0, 1.6, 3.0);
+    this.scene.add(backWall);
+
+    // Left wall (-X = -3.0)
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
+    leftWall.position.set(-3.0, 1.6, 0);
+    this.scene.add(leftWall);
+
+    // Right wall (+X = 3.0)
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.2, 6.2), wallMat);
+    rightWall.position.set(3.0, 1.6, 0);
+    this.scene.add(rightWall);
+
+    // Corridor far wall (-Z = -6.8) with opposite cell doors!
+    const corrFarWall = new THREE.Mesh(new THREE.BoxGeometry(18, 3.2, 0.2), wallMat);
+    corrFarWall.position.set(0, 1.6, -6.8);
+    this.scene.add(corrFarWall);
+
+    // Opposite cell bars in corridor (just like Screenshot #2!)
+    for (const oppX of [-3.4, 0, 3.4]) {
+      const cellFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.7, 0.14), ironMat);
+      cellFrame.position.set(oppX, 1.35, -6.65);
+      this.scene.add(cellFrame);
+      const innerDark = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.1, 2.4),
+        new THREE.MeshBasicMaterial({ color: '#0f172a' })
+      );
+      innerDark.position.set(oppX, 1.35, -6.57);
+      this.scene.add(innerDark);
+      for (let b = -0.9; b <= 0.9; b += 0.22) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.5, 8), ironMat);
+        bar.position.set(oppX + b, 1.35, -6.54);
+        this.scene.add(bar);
+      }
+    }
+
+    // Front Cell Iron Bars (-Z = -2.6)
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.18, 0.16), ironMat);
+    topRail.position.set(0, 3.05, -2.6);
+    this.scene.add(topRail);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.09, 0.12), ironMat);
+    midRail.position.set(0, 1.45, -2.6);
+    this.scene.add(midRail);
+    for (let bx = -2.85; bx <= 2.85; bx += 0.26) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 3.1, 10), ironMat);
+      bar.position.set(bx, 1.55, -2.6);
+      bar.castShadow = true;
+      this.scene.add(bar);
+    }
+
+    // Escape Plan Poster on Right Wall
+    const poster = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.45, 0.96),
+      new THREE.MeshStandardMaterial({ map: posterTex, roughness: 0.6 })
+    );
+    poster.rotation.y = -Math.PI / 2;
+    poster.position.set(2.88, 1.95, 0.95);
+    this.scene.add(poster);
+
+    // ===== 1. INTERACTABLE BED (Left side, just like Screenshot #2!) =====
+    const bedGroup = new THREE.Group();
+    bedGroup.position.set(-2.05, 0, 0.65);
+
+    const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 2.3), ironMat);
+    bedFrame.position.y = 0.45;
+    bedGroup.add(bedFrame);
+
+    for (const [lx, lz] of [
+      [-0.68, -1.08],
+      [0.68, -1.08],
+      [-0.68, 1.08],
+      [0.68, 1.08]
+    ]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 8), ironMat);
+      leg.position.set(lx, 0.27, lz);
+      bedGroup.add(leg);
+    }
+
+    const mattress = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.22, 2.2),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.9 })
+    );
+    mattress.position.y = 0.65;
+    bedGroup.add(mattress);
+
+    const blanket = new THREE.Mesh(
+      new THREE.BoxGeometry(1.46, 0.24, 1.55),
+      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.92 })
+    );
+    blanket.position.set(0, 0.67, 0.32);
+    bedGroup.add(blanket);
+
+    const pillow = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.16, 0.45),
+      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.95 })
+    );
+    pillow.position.set(0, 0.82, -0.78);
+    bedGroup.add(pillow);
+
+    // Glowing spoon hint peeking under bed until collected
+    const bedOutline = this.addGlowOutline(bedGroup, [1.62, 1.05, 2.42], [0, 0.52, 0]);
+    this.scene.add(bedGroup);
+    this.interactables.push({
+      id: 'bed',
+      mesh: bedGroup,
+      outline: bedOutline,
+      getPrompt: () =>
+        this.state.toolLevel === 0
+          ? '🛏️ [F / Click] Grab Starter Spoon under the Bed!'
+          : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)'
+    });
+
+    // ===== 2. INTERACTABLE PANDA RUG & SECRET TUNNEL HOLE (Center Floor!) =====
+    // Secret underground shaft underneath the rug!
+    const holeGroup = new THREE.Group();
+    holeGroup.position.set(0, 0.01, 0.0);
+
+    // Dark tunnel pit cylinder (deepens visually as tunnelPercent rises!)
+    this.holeMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.76, 0.68, 3.2, 20, 1, true),
+      new THREE.MeshStandardMaterial({ map: dirtTex, side: THREE.BackSide, roughness: 0.95 })
+    );
+    this.holeMesh.position.y = -1.6;
+    this.holeMesh.visible = false;
+    holeGroup.add(this.holeMesh);
+
+    const holeBottom = new THREE.Mesh(
+      new THREE.CircleGeometry(0.78, 20),
+      new THREE.MeshBasicMaterial({ color: '#05080f' })
+    );
+    holeBottom.rotation.x = -Math.PI / 2;
+    holeBottom.position.y = 0.005;
+    holeGroup.add(holeBottom);
+    this.holeRimMesh = holeBottom;
+    this.holeRimMesh.visible = false;
+
+    // Dirt mound beside hole (grows as you dig!)
+    this.dirtMound = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 0.34, 14),
+      new THREE.MeshStandardMaterial({ color: '#6b4423', roughness: 0.95 })
+    );
+    this.dirtMound.position.set(0.95, 0.14, 0.55);
+    this.dirtMound.scale.set(0.01, 0.01, 0.01);
+    holeGroup.add(this.dirtMound);
+
+    // Wooden escape ladder rungs inside deep tunnel
+    for (let r = 0; r < 6; r++) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.06), woodMat);
+      rung.position.set(0, -0.35 - r * 0.42, -0.58);
+      this.ladderGroup.add(rung);
+    }
+    this.ladderGroup.visible = false;
+    holeGroup.add(this.ladderGroup);
+
+    const holeOutline = this.addGlowOutline(holeGroup, [1.65, 0.25, 1.65], [0, 0.12, 0]);
+    this.scene.add(holeGroup);
+
+    this.interactables.push({
+      id: 'tunnel',
+      mesh: holeGroup,
+      outline: holeOutline,
+      getPrompt: () => {
+        if (!this.state.rugOpen) return null;
+        if (this.state.tunnelPercent >= 100) {
+          return this.state.hasFlightPass
+            ? '✈️ [F / Click] CRAWL OUT & FLY TO CHENGDU!'
+            : '🎫 Tunnel 100%! Buy the Flight Pass at the Trade Window!';
+        }
+        if (this.state.toolLevel === 0) return '⚠️ Get the Spoon under the Bed first!';
+        const layerNames = ['Soft Floor', 'Bamboo Clay', 'Hard Bedrock', 'Airport Vault'];
+        const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+        return `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${layerNames[layer]})`;
+      }
+    });
+
+    // Movable Panda Rug covering the hole
+    this.rugGroup.position.set(0, 0.025, 0.0);
+    const rugMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.035, 1.65),
+      new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.92 })
+    );
+    rugMesh.receiveShadow = true;
+    this.rugGroup.add(rugMesh);
+    const rugOutline = this.addGlowOutline(this.rugGroup, [2.18, 0.14, 1.72], [0, 0.05, 0]);
+    this.scene.add(this.rugGroup);
+
+    this.interactables.push({
+      id: 'rug',
+      mesh: this.rugGroup,
+      outline: rugOutline,
+      getPrompt: () =>
+        this.state.rugOpen
+          ? '🧶 [F / R] Cover the Hole with the Rug! (Hide from Guard)'
+          : '🧶 [F / R] Roll Up Panda Rug to Reveal Floor!'
+    });
+
+    // ===== 3. WORKBENCH & TRADE WINDOW (Right Front near bars!) =====
+    const deskGroup = new THREE.Group();
+    deskGroup.position.set(2.0, 0, -1.15);
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.9), woodMat);
+    deskTop.position.y = 0.85;
+    deskTop.castShadow = true;
+    deskGroup.add(deskTop);
+    for (const [lx, lz] of [
+      [-0.65, -0.36],
+      [0.65, -0.36],
+      [-0.65, 0.36],
+      [0.65, 0.36]
+    ]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 0.09), woodMat);
+      leg.position.set(lx, 0.425, lz);
+      deskGroup.add(leg);
+    }
+    // Glowing green trade lantern on desk
+    const lantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.14, 0.28, 12),
+      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f59e0b', emissiveIntensity: 0.7 })
+    );
+    lantern.position.set(0.42, 1.04, -0.15);
+    deskGroup.add(lantern);
+
+    const deskOutline = this.addGlowOutline(deskGroup, [1.65, 1.25, 1.05], [0, 0.62, 0]);
+    this.scene.add(deskGroup);
+    this.interactables.push({
+      id: 'shop',
+      mesh: deskGroup,
+      outline: deskOutline,
+      getPrompt: () =>
+        `🛠️ [F / Click] TRADE & UPGRADE (Sell ${this.state.bag.length} Loot · Upgrade Tools!)`
+    });
+
+    // Friendly NPC Cellmate Trader waving outside right bars
+    this.traderMesh = new THREE.Group();
+    this.traderMesh.position.set(2.15, 0, -3.25);
+    const tBody = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.28, 0.75, 6, 12),
+      new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.75 })
+    );
+    tBody.position.y = 0.85;
+    this.traderMesh.add(tBody);
+    const tHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 14, 14),
+      new THREE.MeshStandardMaterial({ color: '#fed7aa', roughness: 0.7 })
+    );
+    tHead.position.y = 1.58;
+    this.traderMesh.add(tHead);
+    const tCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.14, 12),
+      new THREE.MeshStandardMaterial({ color: '#1e293b' })
+    );
+    tCap.position.y = 1.76;
+    this.traderMesh.add(tCap);
+    this.scene.add(this.traderMesh);
+
+    // ===== 4. SECRET WALL SAFE (Back Right Wall!) =====
+    const safeGroup = new THREE.Group();
+    safeGroup.position.set(2.74, 1.18, 2.2);
+    const safeBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.65, 0.65),
+      new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.75, roughness: 0.35 })
+    );
+    safeGroup.add(safeBody);
+    this.safeDoor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.54, 0.54),
+      new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.8, roughness: 0.28 })
+    );
+    this.safeDoor.position.set(-0.24, 0, 0);
+    safeGroup.add(this.safeDoor);
+    const dial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.05, 16),
+      new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.2 })
+    );
+    dial.rotation.z = Math.PI / 2;
+    dial.position.set(-0.29, 0, 0);
+    safeGroup.add(dial);
+
+    const safeOutline = this.addGlowOutline(safeGroup, [0.6, 0.78, 0.78], [0, 0, 0]);
+    this.scene.add(safeGroup);
+    this.interactables.push({
+      id: 'safe',
+      mesh: safeGroup,
+      outline: safeOutline,
+      getPrompt: () =>
+        this.state.safeCracked
+          ? null
+          : '🔐 [F / Click] Crack Secret Wall Safe (+50 Coins · 1 English Word!)'
+    });
+  }
+
+  private buildHeldTools(): void {
+    this.toolPivot.position.set(0.42, -0.34, -0.62);
+    this.camera.add(this.toolPivot);
+
+    const silverMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.25 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.18, emissive: '#b45309', emissiveIntensity: 0.25 });
+    const cyanMat = new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.85, metalness: 0.6, roughness: 0.2 });
+
+    // Lv.0: Empty
+    this.toolMeshes.push(new THREE.Group());
+
+    // Lv.1: Metal Spoon
+    const spoon = new THREE.Group();
+    const sHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.38, 8), silverMat);
+    const sBowl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), silverMat);
+    sBowl.scale.set(0.9, 1.35, 0.45);
+    sBowl.position.y = 0.22;
+    spoon.add(sHandle, sBowl);
+    spoon.rotation.set(-0.35, -0.2, 0.25);
+    this.toolMeshes.push(spoon);
+
+    // Lv.2: Iron Shovel
+    const shovel = new THREE.Group();
+    const shHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.65, 10), woodMat);
+    const shBlade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.03), silverMat);
+    shBlade.position.y = 0.36;
+    shovel.add(shHandle, shBlade);
+    shovel.rotation.set(-0.4, -0.25, 0.2);
+    this.toolMeshes.push(shovel);
+
+    // Lv.3: Golden Pickaxe
+    const pick = new THREE.Group();
+    const pHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.68, 10), woodMat);
+    const pHead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.06), goldMat);
+    pHead.position.y = 0.32;
+    const pTipL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), goldMat);
+    pTipL.rotation.z = Math.PI / 2;
+    pTipL.position.set(-0.28, 0.31, 0);
+    const pTipR = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), goldMat);
+    pTipR.rotation.z = -Math.PI / 2;
+    pTipR.position.set(0.28, 0.31, 0);
+    pick.add(pHandle, pHead, pTipL, pTipR);
+    pick.rotation.set(-0.32, -0.45, 0.15);
+    this.toolMeshes.push(pick);
+
+    // Lv.4: Cyber Laser Drill
+    const drill = new THREE.Group();
+    const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.34), new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.8, roughness: 0.3 }));
+    const dCone = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 10), cyanMat);
+    dCone.rotation.x = -Math.PI / 2;
+    dCone.position.z = -0.32;
+    drill.add(dBody, dCone);
+    drill.rotation.set(-0.1, -0.15, 0);
+    this.toolMeshes.push(drill);
+
+    for (const m of this.toolMeshes) {
+      m.visible = false;
+      this.toolPivot.add(m);
+    }
+    this.refreshToolViewmodel();
+  }
+
+  private buildPatrolGuard(): void {
+    this.guardGroup.position.set(-8.5, 0, -4.1);
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 1.05, 0.45),
+      new THREE.MeshStandardMaterial({ color: '#1e3a8a', metalness: 0.65, roughness: 0.35 })
+    );
+    body.position.y = 1.05;
+    this.guardGroup.add(body);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.4, 0.4),
+      new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.7, roughness: 0.3 })
+    );
+    head.position.y = 1.82;
+    this.guardGroup.add(head);
+
+    // Glowing red robot visor
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.12, 0.08),
+      new THREE.MeshBasicMaterial({ color: '#ef4444' })
+    );
+    visor.position.set(0, 1.84, 0.2);
+    this.guardGroup.add(visor);
+
+    // Legs
+    for (const lx of [-0.18, 0.18]) {
+      const leg = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, 0.55, 0.24),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.5, roughness: 0.5 })
+      );
+      leg.position.set(lx, 0.28, 0);
+      this.guardGroup.add(leg);
+    }
+
+    // Volumetric-style glowing flashlight cone
+    this.guardBeamCone = new THREE.Mesh(
+      new THREE.ConeGeometry(1.25, 4.6, 18, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#fef08a',
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    this.guardBeamCone.rotation.x = -Math.PI / 2;
+    this.guardBeamCone.position.set(0, 1.25, 2.45);
+    this.guardGroup.add(this.guardBeamCone);
+
+    this.guardSpotLight = new THREE.SpotLight('#fef08a', 4.5, 9, 0.45, 0.5);
+    this.guardSpotLight.position.set(0, 1.45, 0.3);
+    this.guardSpotLight.target.position.set(0, 0.4, 4.2);
+    this.guardGroup.add(this.guardSpotLight, this.guardSpotLight.target);
+
+    this.scene.add(this.guardGroup);
+  }
+
+  private bindInput(): void {
+    const dom = this.renderer.domElement;
+
+    window.addEventListener('resize', () => {
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (this.state.screen !== 'playing') return;
+      this.keys.add(e.code);
+      sfx.unlock();
+
+      if (e.code === 'KeyF' || e.code === 'Space') {
+        e.preventDefault();
+        this.triggerPrimaryInteract();
+      } else if (e.code === 'KeyR') {
+        this.toggleRugQuick();
+      } else if (e.code === 'KeyH') {
+        this.toggleStowTool();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    dom.addEventListener('mousedown', (e) => {
+      if (this.state.screen !== 'playing') return;
+      sfx.unlock();
+      if (e.button === 0) {
+        if (document.pointerLockElement === dom) {
+          this.triggerPrimaryInteract();
+        } else {
+          this.draggingLook = true;
+          this.lastPointer = { x: e.clientX, y: e.clientY };
+          // Also allow quick click to interact if looking directly at target!
+          if (this.state.interactTarget) {
+            this.triggerPrimaryInteract();
+          }
+        }
+      }
+    });
+
+    dom.addEventListener('dblclick', () => {
+      if (this.state.screen === 'playing' && document.pointerLockElement !== dom) {
+        dom.requestPointerLock?.();
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      this.draggingLook = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (this.state.screen !== 'playing') return;
+      if (document.pointerLockElement === dom) {
+        this.yaw -= e.movementX * 0.0024;
+        this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - e.movementY * 0.0022));
+      } else if (this.draggingLook) {
+        const dx = e.clientX - this.lastPointer.x;
+        const dy = e.clientY - this.lastPointer.y;
+        this.lastPointer = { x: e.clientX, y: e.clientY };
+        this.yaw -= dx * 0.0042;
+        this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - dy * 0.0038));
+      }
+    });
+  }
+
+  public requestPointerLock(): void {
+    if (this.state.screen === 'playing') {
+      this.renderer.domElement.requestPointerLock?.();
+    }
+  }
+
+  public releasePointerLock(): void {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  }
+
+  public applyRemoteMove(moveX: number, moveY: number, lookDX: number, lookDY: number): void {
+    this.remoteMove.x = moveX;
+    this.remoteMove.y = moveY;
+    if (this.state.screen === 'playing') {
+      this.yaw -= lookDX * 0.006;
+      this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - lookDY * 0.005));
+    }
+  }
+
+  public setScreen(screen: EscapeState['screen']): void {
+    this.state.screen = screen;
+    if (screen !== 'playing') {
+      this.releasePointerLock();
+      this.keys.clear();
+      this.remoteMove = { x: 0, y: 0 };
+    }
+    this.emitState();
+  }
+
+  public startNewGame(): void {
+    sfx.unlock();
+    this.playerPos.set(0, 1.62, 1.45);
+    this.yaw = 0.25;
+    this.pitch = -0.14;
+    this.state = {
+      screen: 'playing',
+      day: 1,
+      minutes: 9 * 60,
+      energy: 50,
+      maxEnergy: 50,
+      coins: 15,
+      bag: [],
+      bagMax: 5,
+      tunnelPercent: 0,
+      toolLevel: 0,
+      toolStowed: false,
+      rugOpen: false,
+      safeCracked: false,
+      hasFlightPass: false,
+      guardStatus: 'safe',
+      guardDistance: 12,
+      digCritPhase: 0,
+      interactTarget: null,
+      interactPrompt: null,
+      toastText: 'Step 1: Look left at the BED to grab your starter tool!',
+      toastColor: '#38bdf8'
+    };
+    this.toastTimer = 4.5;
+    this.guardPatrolTimer = 18;
+    this.guardStopTimer = 0;
+    this.guardDistractTimer = 0;
+    this.escapeAnimTimer = 0;
+    this.safeDoor.rotation.y = 0;
+    this.refreshToolViewmodel();
+    this.refreshTunnelVisuals();
+    this.emitState();
+  }
+
+  public showToast(text: string, color = '#34d399', seconds = 2.6): void {
+    this.state.toastText = text;
+    this.state.toastColor = color;
+    this.toastTimer = seconds;
+    this.emitState();
+  }
+
+  private refreshToolViewmodel(): void {
+    this.toolMeshes.forEach((m, idx) => {
+      m.visible = !this.state.toolStowed && idx === this.state.toolLevel;
+    });
+  }
+
+  private refreshTunnelVisuals(): void {
+    const pct = this.state.tunnelPercent;
+    const hasHole = this.state.rugOpen && pct > 0;
+    this.holeMesh.visible = hasHole;
+    this.holeRimMesh.visible = this.state.rugOpen;
+    this.ladderGroup.visible = hasHole && pct >= 35;
+
+    const moundScale = Math.min(1.2, (pct / 100) * 1.15);
+    this.dirtMound.scale.set(moundScale, moundScale, moundScale);
+    this.dirtMound.visible = this.state.rugOpen && pct > 2;
+  }
+
+  public toggleRugQuick(): void {
+    if (this.state.screen !== 'playing') return;
+    if (this.playerPos.distanceTo(new THREE.Vector3(0, 1.62, 0)) > 2.85) {
+      this.showToast('Walk closer to the Panda Rug first!', '#fbbf24', 1.8);
+      return;
+    }
+    this.state.rugOpen = !this.state.rugOpen;
+    sfx.playRug();
+    this.refreshTunnelVisuals();
+    this.showToast(
+      this.state.rugOpen ? 'Rug rolled up! Click tunnel to DIG!' : 'Rug closed! Hole safely hidden!',
+      this.state.rugOpen ? '#38bdf8' : '#34d399',
+      2.0
+    );
+  }
+
+  public toggleStowTool(): void {
+    if (this.state.toolLevel === 0) return;
+    this.state.toolStowed = !this.state.toolStowed;
+    this.refreshToolViewmodel();
+    this.showToast(
+      this.state.toolStowed ? 'Tool hidden behind your back!' : `${TOOLS[this.state.toolLevel].name} ready!`,
+      '#93c5fd',
+      1.6
+    );
+  }
+
+  public triggerPrimaryInteract(): void {
+    if (this.state.screen !== 'playing') return;
+    const target = this.state.interactTarget;
+    if (!target) return;
+
+    if (target === 'bed') {
+      if (this.state.toolLevel === 0) {
+        this.state.toolLevel = 1;
+        this.state.toolStowed = false;
+        this.refreshToolViewmodel();
+        sfx.playUpgrade();
+        this.showToast('Got METAL SPOON! Now roll up the Panda Rug & DIG!', '#fde047', 3.4);
+      } else {
+        this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 12);
+        this.advanceClock(45);
+        sfx.playCoin();
+        this.showToast('Quick nap! +12 Energy ⚡', '#34d399', 2.0);
+      }
+      this.emitState();
+      return;
+    }
+
+    if (target === 'rug') {
+      this.toggleRugQuick();
+      return;
+    }
+
+    if (target === 'tunnel') {
+      if (this.state.tunnelPercent >= 100) {
+        if (!this.state.hasFlightPass) {
+          this.showToast('Tunnel 100%! Buy the Flight Pass at the Trade Desk first!', '#fbbf24', 2.6);
+          return;
+        }
+        this.callbacks.onTriggerWordBoost('final_escape', '✈️ CAST FINAL SENTENCE TO FLY TO CHENGDU!');
+        return;
+      }
+      this.performDig();
+      return;
+    }
+
+    if (target === 'shop') {
+      this.setScreen('shop');
+      this.callbacks.onOpenShop();
+      return;
+    }
+
+    if (target === 'safe' && !this.state.safeCracked) {
+      this.callbacks.onTriggerWordBoost('coins', '🔐 CRACK WALL SAFE (+50 COINS!)');
+      this.state.safeCracked = true;
+      this.safeDoor.rotation.y = -1.6;
+      return;
+    }
+  }
+
+  private performDig(): void {
+    if (this.state.toolLevel === 0) {
+      this.showToast('Check under the BED to grab your starter tool first!', '#fbbf24', 2.2);
+      return;
+    }
+    if (this.state.toolStowed) {
+      this.state.toolStowed = false;
+      this.refreshToolViewmodel();
+    }
+
+    const tool = TOOLS[this.state.toolLevel];
+    if (this.state.energy < tool.energyCost) {
+      sfx.playError();
+      this.showToast('Out of Energy! Tap ⚡ FREE REFILL (Learn 1 Word)!', '#fb923c', 2.5);
+      this.callbacks.onTriggerWordBoost('energy', '⚡ REFILL FULL ENERGY (50/50)');
+      return;
+    }
+
+    this.state.energy = Math.max(0, this.state.energy - tool.energyCost);
+    this.advanceClock(12);
+    this.swingTimer = 0.28;
+    this.recoilOffset = 0.06;
+
+    // Sweet-spot crit check! (Middle green zone 0.38..0.62 = 2x SUPER DIG!)
+    const isCrit = this.state.digCritPhase >= 0.38 && this.state.digCritPhase <= 0.62;
+    const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+
+    // Deeper bedrock slows weak tools -> motivates upgrading!
+    const layerResist = layer >= 2 && this.state.toolLevel < 3 ? 0.55 : layer >= 1 && this.state.toolLevel < 2 ? 0.7 : 1.0;
+    const gain = Math.max(2, Math.round(tool.power * layerResist * (isCrit ? 1.85 : 1)));
+    this.state.tunnelPercent = Math.min(100, this.state.tunnelPercent + gain);
+
+    sfx.playDig(layer, this.state.toolLevel, isCrit);
+    this.spawnDirtBurst(layer, isCrit ? 16 : 9);
+    this.refreshTunnelVisuals();
+
+    // Unearth treasure into backpack!
+    const findChance = isCrit ? 0.78 : 0.45;
+    if (Math.random() < findChance) {
+      if (this.state.bag.length < this.state.bagMax) {
+        const pool = LOOT_TABLE[layer];
+        const loot = pool[Math.floor(Math.random() * pool.length)];
+        this.state.bag.push(loot);
+        sfx.playTreasure();
+        this.showToast(
+          `${isCrit ? '⚡ SUPER DIG! ' : ''}Found ${loot.emoji} ${loot.name} (+${loot.value}🪙)!`,
+          '#fde047',
+          2.2
+        );
+      } else {
+        this.showToast('🎒 Backpack FULL! Sell at Trade Desk or Expand Bag!', '#fb923c', 2.4);
+      }
+    } else if (isCrit) {
+      this.showToast(`⚡ CRITICAL DIG! Tunnel +${gain}%!`, '#34d399', 1.6);
+    }
+
+    if (this.state.tunnelPercent >= 100) {
+      sfx.playUpgrade();
+      this.showToast('🎉 TUNNEL 100%! Buy Flight Pass at Trade Desk & ESCAPE!', '#34d399', 4.5);
+    }
+
+    this.emitState();
+  }
+
+  private spawnDirtBurst(layer: number, count: number): void {
+    const colors = ['#784c28', '#9a5b2c', '#64748b', '#38bdf8'];
+    const mat = new THREE.MeshStandardMaterial({ color: colors[layer] || '#784c28', roughness: 0.9 });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.particleGeo, mat);
+      m.position.set((Math.random() - 0.5) * 0.5, 0.12, (Math.random() - 0.5) * 0.5);
+      this.scene.add(m);
+      this.dirtParticles.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * 2.6,
+        vy: 1.8 + Math.random() * 2.2,
+        vz: (Math.random() - 0.5) * 2.6,
+        life: 0.65 + Math.random() * 0.3
+      });
+    }
+  }
+
+  private advanceClock(mins: number): void {
+    this.state.minutes += mins;
+    if (this.state.minutes >= 24 * 60) {
+      this.state.minutes -= 24 * 60;
+      this.state.day += 1;
+    }
+  }
+
+  // ===== SHOP & WORD BOOST REWARDS =====
+  public sellAllLoot(): number {
+    if (this.state.bag.length === 0) return 0;
+    const total = this.state.bag.reduce((s, item) => s + item.value, 0);
+    this.state.coins += total;
+    this.state.bag = [];
+    sfx.playCoin();
+    this.showToast(`Sold all treasures for +${total} 🪙 Coins!`, '#fde047', 2.4);
+    this.emitState();
+    return total;
+  }
+
+  public buyToolUpgrade(): boolean {
+    const next = TOOLS[this.state.toolLevel + 1];
+    if (!next || this.state.coins < next.price) return false;
+    this.state.coins -= next.price;
+    this.state.toolLevel = next.level;
+    this.state.toolStowed = false;
+    this.refreshToolViewmodel();
+    sfx.playUpgrade();
+    this.showToast(`Upgraded to ${next.name}!`, '#38bdf8', 2.6);
+    this.emitState();
+    return true;
+  }
+
+  public buyFlightPass(): boolean {
+    if (this.state.hasFlightPass || this.state.coins < 60) return false;
+    this.state.coins -= 60;
+    this.state.hasFlightPass = true;
+    sfx.playUpgrade();
+    this.showToast('✈️ Got CHENGDU FLIGHT PASS! Reach 100% Tunnel to escape!', '#34d399', 3.5);
+    this.emitState();
+    return true;
+  }
+
+  public applyWordReward(
+    rewardType: 'energy' | 'coins' | 'bag' | 'tool_boost' | 'escape_guard' | 'distract_guard' | 'final_escape',
+    wordEn: string
+  ): void {
+    sfx.playUpgrade();
+    if (rewardType === 'energy') {
+      this.state.energy = this.state.maxEnergy;
+      this.showToast(`⚡ "${wordEn}" -> FULL ENERGY (${this.state.maxEnergy}/${this.state.maxEnergy})!`, '#34d399', 2.8);
+    } else if (rewardType === 'coins') {
+      const bonus = this.state.safeCracked ? 50 : 35;
+      this.state.coins += bonus;
+      this.showToast(`🪙 "${wordEn}" -> +${bonus} FREE COINS!`, '#fde047', 2.8);
+    } else if (rewardType === 'bag') {
+      this.state.bagMax += 5;
+      this.showToast(`🎒 BACKPACK EXPANDED! Now holds ${this.state.bagMax} items!`, '#38bdf8', 3.0);
+    } else if (rewardType === 'tool_boost') {
+      if (this.state.toolLevel < TOOLS.length - 1) {
+        this.state.toolLevel += 1;
+        this.state.toolStowed = false;
+        this.refreshToolViewmodel();
+        this.showToast(`⛏️ FREE UPGRADE! Unlocked ${TOOLS[this.state.toolLevel].name}!`, '#fde047', 3.2);
+      } else {
+        this.state.coins += 50;
+        this.showToast('⚡ Tool already MAX! +50 Bonus Coins!', '#fde047', 2.5);
+      }
+    } else if (rewardType === 'escape_guard') {
+      this.guardBustedCooldown = 8;
+      this.guardStopTimer = 0;
+      this.guardPatrolTimer = 20;
+      this.guardGroup.position.x = -9;
+      this.state.guardStatus = 'safe';
+      this.state.rugOpen = false;
+      this.refreshTunnelVisuals();
+      this.showToast(`😎 "${wordEn}" -> Guard distracted! You are safe!`, '#34d399', 3.0);
+    } else if (rewardType === 'distract_guard') {
+      this.guardDistractTimer = 10;
+      this.guardStopTimer = 0;
+      this.showToast('📢 P2 Partner distracted the Guard (+10s safe)!', '#fbbf24', 3.0);
+    } else if (rewardType === 'final_escape') {
+      this.escapeAnimTimer = 2.4;
+      sfx.playVictory();
+      this.showToast('✈️ BREAKOUT SUCCESS! FLYING TO CHENGDU!', '#fde047', 4.0);
+      setTimeout(() => {
+        this.setScreen('victory');
+        this.callbacks.onEscapeVictory();
+      }, 2200);
+      return;
+    }
+    this.setScreen('playing');
+  }
+
+  public payGuardFine(): void {
+    this.state.coins = Math.max(0, this.state.coins - 15);
+    this.guardBustedCooldown = 8;
+    this.guardStopTimer = 0;
+    this.guardPatrolTimer = 18;
+    this.guardGroup.position.x = -9;
+    this.state.guardStatus = 'safe';
+    this.state.rugOpen = false;
+    this.refreshTunnelVisuals();
+    this.showToast('Paid 15 Coins fine. Hide the rug next time!', '#fb923c', 2.5);
+    this.setScreen('playing');
+  }
+
+  public getClockText(): string {
+    const h = Math.floor(this.state.minutes / 60) % 24;
+    const m = this.state.minutes % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  private emitState(): void {
+    this.callbacks.onStateChange({ ...this.state, bag: [...this.state.bag] });
+  }
+
+  // ==================== MAIN 60FPS LOOP ====================
+  private loop = (): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, this.clock.getDelta());
+
+    if (this.toastTimer > 0) {
+      this.toastTimer = Math.max(0, this.toastTimer - dt);
+      if (this.toastTimer === 0 && this.state.toastText) {
+        this.state.toastText = '';
+        this.emitState();
+      }
+    }
+
+    if (this.escapeAnimTimer > 0) {
+      this.escapeAnimTimer -= dt;
+      this.camera.position.y -= dt * 1.4;
+      this.camera.position.z -= dt * 2.5;
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    // Animate NPC trader idle bob
+    this.traderMesh.position.y = Math.sin(performance.now() * 0.003) * 0.04;
+
+    if (this.state.screen === 'playing') {
+      this.updateMovement(dt);
+      this.updateRugAnim(dt);
+      this.updateToolAnim(dt);
+      this.updatePatrolGuard(dt);
+      this.updateRaycast(dt);
+    }
+
+    this.updateParticles(dt);
+
+    // Update camera transform
+    this.camera.position.copy(this.playerPos);
+    this.camera.position.y += Math.sin(this.bobPhase) * 0.045 - this.recoilOffset;
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = this.pitch;
+
+    this.renderer.render(this.scene, this.camera);
+
+    this.hudThrottle += dt;
+    if (this.hudThrottle >= 0.14 && this.state.screen === 'playing') {
+      this.hudThrottle = 0;
+      this.emitState();
+    }
+  };
+
+  private updateMovement(dt: number): void {
+    // Keyboard Q/E smooth turn helper (great for Mac trackpads!)
+    if (this.keys.has('KeyQ')) this.yaw += 2.1 * dt;
+    if (this.keys.has('KeyE')) this.yaw -= 2.1 * dt;
+
+    let fwd = 0;
+    let strafe = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) strafe -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) strafe += 1;
+
+    if (Math.hypot(this.remoteMove.x, this.remoteMove.y) > 0.12) {
+      strafe = this.remoteMove.x;
+      fwd = -this.remoteMove.y;
+    }
+
+    const len = Math.hypot(fwd, strafe);
+    if (len > 0.05) {
+      if (len > 1) {
+        fwd /= len;
+        strafe /= len;
+      }
+      const speed = 3.2;
+      const sin = Math.sin(this.yaw);
+      const cos = Math.cos(this.yaw);
+      const dx = (-sin * fwd + cos * strafe) * speed * dt;
+      const dz = (-cos * fwd - sin * strafe) * speed * dt;
+
+      this.playerPos.x = Math.max(-2.35, Math.min(2.35, this.playerPos.x + dx));
+      this.playerPos.z = Math.max(-2.05, Math.min(2.45, this.playerPos.z + dz));
+
+      // Keep out of bed footprint
+      if (this.playerPos.x < -1.15 && this.playerPos.z > -0.55 && this.playerPos.z < 1.85) {
+        this.playerPos.x = -1.15;
+      }
+      // Keep out of desk footprint
+      if (this.playerPos.x > 1.15 && this.playerPos.z < -0.55 && this.playerPos.z > -1.8) {
+        this.playerPos.x = 1.15;
+      }
+
+      this.bobPhase += dt * 10.5;
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        this.stepTimer = 0.42;
+        sfx.playStep();
+      }
+    }
+
+    // Sweet-spot dig cursor oscillates smoothly
+    this.state.digCritPhase = 0.5 + Math.sin(performance.now() * 0.0055) * 0.5;
+  }
+
+  private updateRugAnim(dt: number): void {
+    const target = this.state.rugOpen ? 1 : 0;
+    this.rugOpenLerp += (target - this.rugOpenLerp) * Math.min(1, dt * 10);
+    // Rolls neatly toward the back wall when open!
+    this.rugGroup.position.z = this.rugOpenLerp * 1.48;
+    this.rugGroup.scale.z = 1 - this.rugOpenLerp * 0.72;
+    this.rugGroup.position.y = 0.025 + this.rugOpenLerp * 0.08;
+  }
+
+  private updateToolAnim(dt: number): void {
+    this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.3);
+    if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
+      const t = Math.sin((this.swingTimer / 0.28) * Math.PI);
+      this.toolPivot.rotation.x = -t * 1.15;
+      this.toolPivot.position.z = -0.62 - t * 0.16;
+    } else {
+      this.toolPivot.rotation.x *= 0.85;
+      this.toolPivot.position.z = -0.62;
+    }
+
+    // Spin laser drill cone continuously!
+    const drill = this.toolMeshes[4];
+    if (drill && drill.visible) {
+      drill.children[1].rotation.y += dt * 14;
+    }
+  }
+
+  private updatePatrolGuard(dt: number): void {
+    if (this.guardBustedCooldown > 0) this.guardBustedCooldown = Math.max(0, this.guardBustedCooldown - dt);
+    if (this.guardDistractTimer > 0) {
+      this.guardDistractTimer -= dt;
+      this.guardGroup.position.x += (-8.5 - this.guardGroup.position.x) * dt * 2;
+      this.state.guardStatus = 'safe';
+      this.state.guardDistance = Math.round(Math.abs(this.guardGroup.position.x));
+      return;
+    }
+
+    if (this.guardStopTimer > 0) {
+      // Guard stopped right outside our iron bars inspecting our cell!
+      this.guardStopTimer -= dt;
+      this.guardGroup.rotation.y = Math.sin(performance.now() * 0.0025) * 0.55;
+      this.state.guardStatus = 'watching';
+      this.state.guardDistance = 0;
+
+      // Stealth check! Exposed hole OR visible tool when guard looks!
+      const caught = this.state.rugOpen || (this.state.toolLevel > 0 && !this.state.toolStowed);
+      if (caught && this.guardBustedCooldown <= 0) {
+        this.state.guardStatus = 'alert';
+        this.guardBustedCooldown = 5;
+        sfx.playAlarm();
+        this.setScreen('word_boost');
+        this.callbacks.onCaughtByGuard();
+        return;
+      }
+
+      if (this.guardStopTimer <= 0 && !this.guardRewardedPass) {
+        this.guardRewardedPass = true;
+        this.state.coins += 5;
+        sfx.playCoin();
+        this.showToast('👀 Guard passed! Stealth Bonus +5 🪙!', '#34d399', 2.4);
+      }
+      return;
+    }
+
+    this.guardPatrolTimer -= dt;
+    if (this.guardPatrolTimer <= 0) {
+      // Walk from -8.5 -> 0 -> pause -> +8.5 -> reset
+      this.guardGroup.position.x += dt * 2.2;
+      this.guardGroup.rotation.y = Math.PI / 2;
+
+      const distToCenter = Math.abs(this.guardGroup.position.x);
+      this.state.guardDistance = Math.round(distToCenter);
+
+      // Spatial footsteps!
+      this.guardStepTimer -= dt;
+      if (this.guardStepTimer <= 0 && distToCenter < 7) {
+        this.guardStepTimer = 0.52;
+        sfx.playGuardStep(1 - distToCenter / 7);
+      }
+
+      if (distToCenter < 0.25 && !this.guardRewardedPass) {
+        this.guardStopTimer = 3.8;
+        this.guardGroup.rotation.y = 0;
+        this.state.guardStatus = 'watching';
+        return;
+      }
+
+      if (this.guardGroup.position.x > 8.5) {
+        this.guardGroup.position.x = -8.5;
+        this.guardPatrolTimer = 20;
+        this.guardRewardedPass = false;
+        this.state.guardStatus = 'safe';
+      } else if (distToCenter < 4.5 && !this.guardRewardedPass) {
+        this.state.guardStatus = 'coming';
+      } else {
+        this.state.guardStatus = 'safe';
+      }
+    } else {
+      this.state.guardStatus = 'safe';
+      this.state.guardDistance = Math.round(8 + this.guardPatrolTimer * 0.4);
+    }
+  }
+
+  private updateRaycast(_dt: number): void {
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    this.raycaster.far = 3.8;
+
+    let bestId: string | null = null;
+    let bestPrompt: string | null = null;
+    let bestDist = Infinity;
+
+    for (const item of this.interactables) {
+      item.outline.visible = false;
+      const prompt = item.getPrompt();
+      if (!prompt) continue;
+      const hits = this.raycaster.intersectObject(item.mesh, true);
+      if (hits.length > 0 && hits[0].distance < bestDist) {
+        bestDist = hits[0].distance;
+        bestId = item.id;
+        bestPrompt = prompt;
+      }
+    }
+
+    if (bestId) {
+      const found = this.interactables.find((i) => i.id === bestId);
+      if (found) found.outline.visible = true;
+    }
+
+    if (bestId !== this.state.interactTarget || bestPrompt !== this.state.interactPrompt) {
+      this.state.interactTarget = bestId;
+      this.state.interactPrompt = bestPrompt;
+      this.emitState();
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = this.dirtParticles.length - 1; i >= 0; i--) {
+      const p = this.dirtParticles[i];
+      p.vy -= 9.8 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += dt * 7;
+      p.mesh.rotation.y += dt * 5;
+      p.life -= dt;
+      if (p.life <= 0 || p.mesh.position.y < -0.5) {
+        this.scene.remove(p.mesh);
+        this.dirtParticles.splice(i, 1);
+      }
+    }
+  }
+
+  public destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    this.renderer.dispose();
+  }
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>ESCAPE PAD · ESCAPE TO CHENGDU</title>
+    <link rel="stylesheet" href="/src/controller.css" />
+  </head>
+  <body>
+    <div id="ctrl-app">
+      <header class="ctrl-header">
+        <div class="left">
+          <span class="dot" id="conn-dot"></span>
+          <button class="slot-btn" id="btn-slot">P1 ⇄</button>
+          <span id="room-label">Connecting...</span>
+        </div>
+        <div class="vitals" id="ctrl-vitals">⚡50/50 · 🕳️0%</div>
+        <button class="mini-btn" id="btn-boost-top">⚡ REFILL</button>
+      </header>
+
+      <div class="guard-strip safe" id="guard-strip">🟢 GUARD SAFE</div>
+
+      <!-- LOBBY -->
+      <main class="view" id="view-lobby">
+        <div class="card-box">
+          <div style="font-size:48px;">⛏️🐼</div>
+          <h1 id="lobby-title">ESCAPE PAD READY!</h1>
+          <p id="lobby-sub">P1 walks & digs · Tap P1⇄ for P2 Lookout Partner!</p>
+          <button class="big-btn" id="btn-start-remote">▶ START ESCAPE ON TV</button>
+        </div>
+      </main>
+
+      <!-- P1 3D EXPLORER PAD -->
+      <main class="view hidden" id="view-p1">
+        <div class="p1-layout">
+          <div class="stick-zone" id="stick-zone">
+            <div class="stick-base" id="stick-base">
+              <div class="stick-knob" id="stick-knob"></div>
+            </div>
+            <div class="hint">WALK</div>
+          </div>
+
+          <div class="look-zone" id="look-zone">
+            <div class="look-hint">👆 DRAG HERE TO LOOK AROUND</div>
+            <button class="use-btn" id="btn-use">⛏️ DIG / USE</button>
+            <div class="sub-btns">
+              <button class="sub-btn" id="btn-rug">🧶 RUG</button>
+              <button class="sub-btn" id="btn-stow">🫥 HIDE TOOL</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- P2 CO-OP LOOKOUT PARTNER PAD -->
+      <main class="view hidden" id="view-p2">
+        <div class="p2-box">
+          <div class="radar-card" id="p2-radar-card">
+            <div class="radar-title">📡 P2 GUARD RADAR (CO-OP)</div>
+            <div class="radar-status" id="p2-radar-status">🟢 GUARD FAR AWAY</div>
+            <div class="radar-tip">Shout to P1 when the Guard is coming!</div>
+          </div>
+          <div class="p2-actions">
+            <button class="p2-btn orange" id="btn-p2-distract">📢 DISTRACT GUARD (+10s · 1 WORD)</button>
+            <button class="p2-btn green" id="btn-p2-energy">⚡ SEND FULL ENERGY TO P1 (1 WORD)</button>
+            <button class="p2-btn gold" id="btn-p2-coins">🪙 SEND +35 COINS TO P1 (1 WORD)</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- 4-STAGE WORD BOOST KEYPAD -->
+      <main class="view hidden" id="view-word">
+        <div class="word-pad" id="word-pad">
+          <div class="wp-top">
+            <span class="wp-badge" id="wp-stage">STAGE 1</span>
+            <button class="mini-btn" id="btn-wp-hear">🔊 HEAR</button>
+          </div>
+          <div class="wp-prompt" id="wp-prompt">Listen & pick the right word!</div>
+          <div class="wp-preview" id="wp-preview"></div>
+          <div class="wp-grid" id="wp-grid"></div>
+          <div class="wp-bottom">
+            <button class="wp-tool hidden" id="btn-wp-skip">⚡ READY! TEST ME</button>
+            <button class="wp-tool hidden" id="btn-wp-undo">↩ UNDO</button>
+            <button class="wp-tool hidden" id="btn-wp-hint">💡 HINT</button>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="/src/controller.ts"></script>
+  </body>
+</html>

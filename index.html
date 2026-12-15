@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ESCAPE TO CHENGDU · 3D Escape & Unit 5 English Adventure</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Three.js Canvas Mount -->
+      <div id="world-mount"></div>
+
+      <!-- IN-GAME 3D HUD (Zero Real Ads — Every Boost = 4-Stage English Learning!) -->
+      <div id="hud-layer" class="hidden">
+        <!-- Top Left: Energy + Neon Green Word Boost Button -->
+        <div class="hud-top-left">
+          <div class="energy-top-row">
+            <button class="boost-pill green" id="btn-boost-energy">⚡ REFILL FREE (1 WORD)</button>
+          </div>
+          <div class="energy-bar-wrap">
+            <span class="energy-icon">⚡</span>
+            <div class="energy-track">
+              <div class="energy-fill" id="hud-energy-fill" style="width: 100%"></div>
+              <span class="energy-text" id="hud-energy-text">50 / 50</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top Center: Day, Clock, Tunnel Depth & Live Guard Radar -->
+        <div class="hud-top-center">
+          <div class="clock-pill" id="hud-clock">DAY 1 · 09:00</div>
+          <div class="tunnel-pill" id="hud-tunnel">🕳️ TUNNEL 0%</div>
+          <div class="guard-pill safe" id="hud-guard">🟢 GUARD SAFE</div>
+        </div>
+
+        <!-- Top Right: Coins, Bag & Utility Buttons -->
+        <div class="hud-top-right">
+          <div class="res-pill">
+            <span>🪙 <strong id="hud-coins">15</strong></span>
+            <button class="mini-plus" id="btn-boost-coins" title="Free Coins (Learn 1 Word)">+ FREE</button>
+          </div>
+          <div class="res-pill">
+            <span>🎒 <strong id="hud-bag">0/5</strong></span>
+            <button class="mini-plus" id="btn-boost-bag" title="Expand Bag (Build 1 Sentence)">+5</button>
+          </div>
+          <button class="icon-btn" id="btn-mute" title="Sound">🔊</button>
+          <button class="icon-btn" id="btn-qr" title="Phone Gamepad">📱<span id="qr-count">0</span></button>
+          <button class="icon-btn" id="btn-fs" title="Fullscreen">⛶</button>
+        </div>
+
+        <!-- Center Crosshair + Comic Interaction Callout + Sweet-Spot Dig Bar -->
+        <div class="crosshair-wrap">
+          <div class="crosshair-dot" id="crosshair-dot"></div>
+          <div class="interact-callout hidden" id="interact-callout">
+            🛏️ [F / Click] Grab Starter Spoon under the Bed!
+          </div>
+          <div class="crit-bar-wrap hidden" id="crit-bar-wrap">
+            <div class="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR 2× SUPER DIG!</div>
+            <div class="crit-track">
+              <div class="crit-sweet-zone"></div>
+              <div class="crit-needle" id="crit-needle" style="left: 50%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toast Banner -->
+        <div class="toast-banner hidden" id="toast-banner"></div>
+
+        <!-- Bottom Action & Stealth Bar -->
+        <div class="hud-bottom">
+          <div class="tool-badge" id="hud-tool">🖐️ Empty Hands</div>
+          <button class="hud-act-btn" id="btn-quick-rug">🧶 RUG [R]</button>
+          <button class="hud-act-btn" id="btn-quick-stow">🫥 HIDE TOOL [H]</button>
+          <button class="hud-act-btn" id="btn-lock-mouse">🖱️ FPS LOOK (DBL-CLICK)</button>
+          <div class="hud-tip">WASD Walk · Drag / Q-E Look · F / Click Use</div>
+        </div>
+
+        <!-- Collapsible QR Popover -->
+        <div class="qr-popover hidden" id="qr-popover">
+          <div class="qr-title">📱 1P / 2P PHONE CONTROLLERS</div>
+          <div id="qr-pop-svg" class="qr-box"></div>
+          <div id="qr-pop-url" class="qr-url">Connecting...</div>
+          <div class="qr-tip">P1 Phone = Walk & Dig · P2 Phone = Guard Lookout & Word Helper!</div>
+        </div>
+      </div>
+
+      <!-- TITLE SCREEN (Comic-Book Cover Art from aistudio-draw!) -->
+      <div class="overlay title-overlay" id="screen-title">
+        <div class="cover-bg"></div>
+        <div class="title-layout">
+          <div class="title-hero">
+            <div class="tag-row">
+              <span class="badge cyan">3D FIRST-PERSON ESCAPE</span>
+              <span class="badge gold">GRADE 5 · UNIT 5 CHENGDU</span>
+              <span class="badge green">NO ADS · LEARN ENGLISH TO POWER UP!</span>
+            </div>
+            <h1 class="comic-title">ESCAPE TO<br />CHENGDU!</h1>
+            <p class="comic-sub">
+              Grab tools, lift the panda rug, dig a secret 3D tunnel, hide from the Guard Robot, and fly by plane to Chengdu!
+            </p>
+
+            <div class="mastery-strip">
+              <div class="mastery-top">
+                <span id="title-mastery-text">⭐ UNIT 5 MASTERY: 0 / 32 STAGES</span>
+                <span id="title-mastery-pct">0%</span>
+              </div>
+              <div class="mastery-track">
+                <div class="mastery-fill" id="title-mastery-fill" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="title-btns">
+              <button class="btn-comic-primary" id="btn-start">▶ START ESCAPE</button>
+              <button class="btn-comic-secondary" id="btn-word-book">📖 UNIT 5 WORD BOOK</button>
+            </div>
+            <div class="title-controls">
+              PC / Mac: <code>WASD</code> Walk · <code>Drag Mouse / Q-E</code> Look · <code>F / Click</code> Dig & Use · <code>R</code> Rug · <code>H</code> Hide Tool
+            </div>
+          </div>
+
+          <div class="title-qr-card">
+            <div class="qr-card-head">
+              <span>📺 TV + 1P / 2P PHONE PADS</span>
+              <span class="conn-pill" id="title-conn-pill">Waiting for phone...</span>
+            </div>
+            <div id="title-qr-svg" class="qr-box big"></div>
+            <div id="title-qr-url" class="qr-url">Generating LAN QR...</div>
+            <p class="qr-card-desc">
+              <strong>Phone #1</strong>: Walk, Look & Dig!<br />
+              <strong>Phone #2 (Co-op)</strong>: Watch Guard Radar & send Energy to P1!
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-STAGE PROGRESSIVE "AD → WORD BOOST" MODAL -->
+      <div class="overlay hidden" id="screen-word-boost">
+        <div class="word-modal" id="word-modal">
+          <div class="wm-header">
+            <span class="badge gold" id="wm-reward-badge">⚡ REFILL FULL ENERGY</span>
+            <span class="badge cyan" id="wm-stage-badge">STAGE 1 / 4 · FIRST MEET</span>
+            <button class="mini-close" id="btn-wm-close" title="Cancel">✕</button>
+          </div>
+
+          <!-- Illustrated Unit 5 Scene Card (Generated by aistudio-draw!) -->
+          <div class="wm-scene-wrap">
+            <img id="wm-scene-img" class="wm-scene-img" src="/art/scene-panda.jpg" alt="Unit 5 Scene" />
+            <div class="wm-scene-tag" id="wm-lesson-tag">Lesson 15</div>
+            <button class="wm-hear-fab" id="btn-wm-hear">🔊 HEAR</button>
+          </div>
+
+          <!-- STAGE 1 PREVIEW CARD (3s Memorize First!) -->
+          <div id="wm-preview-box" class="wm-preview-box hidden">
+            <div class="wm-preview-timer" id="wm-preview-timer">👀 LOOK & LISTEN! 3s...</div>
+            <div class="wm-big-word" id="wm-preview-word">panda</div>
+            <div class="wm-syllables" id="wm-preview-syllables">pan · da · /ˈpændə/</div>
+            <div class="wm-clue" id="wm-preview-clue">Cute black-and-white bear in Chengdu</div>
+            <div class="wm-example" id="wm-preview-example">“We will see the pandas in Chengdu.”</div>
+            <button class="btn-comic-primary small" id="btn-wm-ready">⚡ I KNOW IT! TEST ME NOW</button>
+          </div>
+
+          <!-- QUIZ / CONTEXT / SPELLING / VOICE PHASE -->
+          <div id="wm-quiz-box" class="wm-quiz-box">
+            <div class="wm-prompt" id="wm-prompt">Hear and pick the right word!</div>
+            <div class="wm-sentence hidden" id="wm-sentence"></div>
+            <div class="wm-slots hidden" id="wm-slots"></div>
+
+            <!-- Optional Mic Pronunciation Button (Stage 4!) -->
+            <div class="wm-mic-row hidden" id="wm-mic-row">
+              <button class="btn-mic" id="btn-wm-mic">🎙️ CLICK & SPEAK OUT LOUD!</button>
+              <span class="wm-mic-status" id="wm-mic-status">Or spell the letters below</span>
+            </div>
+
+            <div class="wm-hint" id="wm-hint"></div>
+            <div class="wm-options" id="wm-options"></div>
+
+            <div class="wm-footer">
+              <button class="btn-tool hidden" id="btn-wm-undo">↩ UNDO</button>
+              <button class="btn-tool hidden" id="btn-wm-hint">💡 HINT (1 Letter)</button>
+              <span class="wm-foot-tip" id="wm-foot-tip">Type A-Z or click buttons · Phone synced!</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRADE & UPGRADE SHOP MODAL -->
+      <div class="overlay hidden" id="screen-shop">
+        <div class="shop-modal">
+          <div class="shop-head">
+            <div>
+              <h2>🛠️ CELLMATE TRADE & UPGRADE</h2>
+              <p>Sell dug treasures for Coins, or learn 1 English word for a FREE Boost!</p>
+            </div>
+            <button class="btn-comic-secondary small" id="btn-shop-close">← BACK TO CELL</button>
+          </div>
+
+          <div class="shop-sell-bar">
+            <div id="shop-bag-summary">🎒 Backpack: 0 treasures</div>
+            <button class="btn-comic-primary small" id="btn-shop-sell">💰 SELL ALL LOOT</button>
+          </div>
+
+          <div class="shop-grid">
+            <div class="shop-card">
+              <div class="shop-card-icon">⛏️</div>
+              <h3 id="shop-tool-title">Next Tool: Iron Shovel</h3>
+              <p id="shop-tool-desc">Digs 2× faster through clay & bamboo roots!</p>
+              <div class="shop-card-btns">
+                <button class="btn-shop-buy" id="btn-buy-tool">🪙 BUY (35)</button>
+                <button class="btn-shop-free" id="btn-free-tool">⚡ FREE (1 WORD)</button>
+              </div>
+            </div>
+
+            <div class="shop-card">
+              <div class="shop-card-icon">🎒</div>
+              <h3>Expand Backpack (+5 Slots)</h3>
+              <p id="shop-bag-desc">Carry more buried treasures before selling!</p>
+              <div class="shop-card-btns">
+                <button class="btn-shop-free" id="btn-free-bag">⚡ FREE (+5 SLOTS · 1 SENTENCE)</button>
+              </div>
+            </div>
+
+            <div class="shop-card gold-card">
+              <div class="shop-card-icon">✈️</div>
+              <h3>Chengdu Flight Pass</h3>
+              <p id="shop-pass-desc">Required once Tunnel reaches 100% to fly to Chengdu!</p>
+              <div class="shop-card-btns">
+                <button class="btn-shop-buy" id="btn-buy-pass">🪙 BUY PASS (60)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAUGHT BY GUARD MODAL -->
+      <div class="overlay hidden" id="screen-busted">
+        <div class="busted-modal">
+          <div class="busted-icon">🚨</div>
+          <h2>BUSTED BY THE GUARD ROBOT!</h2>
+          <p>The Guard saw your exposed tunnel or digging tool! Next time press <code>R</code> to close the rug & <code>H</code> to hide your tool!</p>
+          <div class="busted-btns">
+            <button class="btn-comic-primary" id="btn-busted-word">⚡ SLIP PAST GUARD (1 WORD · FREE!)</button>
+            <button class="btn-comic-secondary" id="btn-busted-fine">🪙 PAY 15 COINS FINE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- WORD BOOK MODAL (Parent & Kid Progress Inspector) -->
+      <div class="overlay hidden" id="screen-word-book">
+        <div class="wordbook-modal">
+          <div class="shop-head">
+            <div>
+              <h2>📖 UNIT 5 PROGRESS BOOK (Tap to Hear)</h2>
+              <p>Stage 1: Meet · Stage 2: Scene · Stage 3: Spell · Stage 4: Master & Speak</p>
+            </div>
+            <button class="btn-comic-secondary small" id="btn-wb-close">← BACK</button>
+          </div>
+          <div class="wordbook-grid" id="wordbook-grid"></div>
+        </div>
+      </div>
+
+      <!-- VICTORY ESCAPE & EYE-CARE REPORT -->
+      <div class="overlay hidden" id="screen-victory">
+        <div class="victory-modal">
+          <div class="victory-banner">
+            <img src="/art/scene-panda.jpg" alt="Chengdu Pandas" class="victory-img" />
+            <div class="victory-overlay-text">
+              <span class="badge gold">✈️ ESCAPE COMPLETE!</span>
+              <h2>WELCOME TO CHENGDU! 🐼</h2>
+              <p>“What a nice travel plan! We will see the pandas in Chengdu!”</p>
+            </div>
+          </div>
+
+          <div class="eyecare-bar">
+            <span style="font-size:28px;">👀</span>
+            <div>
+              <strong>EYE REST TIME (20 SECONDS)</strong>
+              <p id="eyecare-msg">Great escape! Look far out the window for 20 seconds to rest your eyes!</p>
+            </div>
+            <div class="eyecare-timer" id="eyecare-timer">20s</div>
+          </div>
+
+          <div class="victory-report-grid" id="victory-report-grid"></div>
+
+          <div class="title-btns" style="justify-content:center; margin-top:14px;">
+            <button class="btn-comic-primary" id="btn-victory-again">🔄 PLAY DAY 2 ESCAPE</button>
+            <button class="btn-comic-secondary" id="btn-victory-home">🏠 HOME</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
