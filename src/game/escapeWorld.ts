@@ -354,6 +354,7 @@ export class EscapeWorld3D {
   private stepTimer = 0;
   private keys = new Set<string>();
   private draggingLook = false;
+  private wasPointerLocked = false;
   private lastPointer = { x: 0, y: 0 };
   private pointerDownTime = 0;
   private pointerMovedDist = 0;
@@ -1152,14 +1153,26 @@ export class EscapeWorld3D {
   }
 
   public setScreen(screen: GameScreen): void {
+    const prevScreen = this.state.screen;
     this.state.screen = screen;
     if (screen !== 'playing') {
+      if (prevScreen === 'playing') {
+        this.wasPointerLocked = document.pointerLockElement === this.renderer.domElement;
+      }
       this.releasePointerLock();
       this.keys.clear();
       this.draggingLook = false;
       this.clearRemoteMove();
     }
     this.emitState();
+  }
+
+  /** Restore FPS pointer lock only when called from a host click/key gesture */
+  public restorePointerLockIfNeeded(): void {
+    if (this.wasPointerLocked && this.state.screen === 'playing') {
+      this.wasPointerLocked = false;
+      this.requestPointerLock();
+    }
   }
 
   public cancelPendingEscapeTimer(): void {
@@ -1176,6 +1189,7 @@ export class EscapeWorld3D {
     this.clearRemoteMove();
     this.keys.clear();
     this.draggingLook = false;
+    this.wasPointerLocked = false;
 
     this.playerPos.set(0, 1.62, 1.35);
     this.yaw = 0.25;
@@ -1383,8 +1397,12 @@ export class EscapeWorld3D {
 
     const layerResist =
       layer >= 2 && this.state.toolLevel < 3 ? 0.58 : layer >= 1 && this.state.toolLevel < 2 ? 0.72 : 1.0;
-    const gain = Math.max(3, Math.round(tool.power * layerResist * (isCrit ? 1.75 : 1)));
-    this.state.tunnelPercent = Math.min(100, prevPercent + gain);
+    const rawGain = Math.max(3, Math.round(tool.power * layerResist * (isCrit ? 1.75 : 1)));
+    // Cap each dig at the next 25% lesson boundary so Lesson 15 -> 16 -> 17 -> 18 never get skipped!
+    const nextMilestone = Math.min(100, (this.unlockedLayer + 1) * 25);
+    const cappedTarget = prevPercent < nextMilestone ? Math.min(nextMilestone, prevPercent + rawGain) : prevPercent + rawGain;
+    this.state.tunnelPercent = Math.min(100, cappedTarget);
+    const gain = this.state.tunnelPercent - prevPercent;
 
     sfx.playDig(layer, this.state.toolLevel, isCrit);
     this.spawnDirtBurst(layer, isCrit ? 14 : 8);
@@ -1441,7 +1459,61 @@ export class EscapeWorld3D {
       this.showToast(`⚡ SUPER DIG! Tunnel +${gain}%!`, '#34d399', 2.8);
     }
 
+    // Keep Wanted word reachable if the tunnel has moved deeper and bag holds none of it
+    this.ensureReachableWantedWord();
+
     this.emitState();
+  }
+
+  private getReachableWantedWordIds(): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const curLayer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+
+    // Prioritize current and remaining deeper layers (reachable via future digs)
+    if (this.state.tunnelPercent < 100) {
+      for (let l = curLayer; l < LOOT_TABLE.length; l++) {
+        for (const item of LOOT_TABLE[l]) {
+          if (!seen.has(item.wordId)) {
+            seen.add(item.wordId);
+            ids.push(item.wordId);
+          }
+        }
+      }
+    }
+
+    // Also include any word already in the player's bag (reachable right now at the desk!)
+    for (const item of this.state.bag) {
+      if (!seen.has(item.wordId)) {
+        seen.add(item.wordId);
+        ids.push(item.wordId);
+      }
+    }
+
+    if (ids.length === 0) {
+      for (const item of LOOT_TABLE[LOOT_TABLE.length - 1]) {
+        if (!seen.has(item.wordId)) {
+          seen.add(item.wordId);
+          ids.push(item.wordId);
+        }
+      }
+    }
+    return ids;
+  }
+
+  private pickReachableWantedWord(excludeWordId?: string): string {
+    const pool = this.getReachableWantedWordIds();
+    const filtered = excludeWordId && pool.length > 1 ? pool.filter((id) => id !== excludeWordId) : pool;
+    const idx = this.wantedCursor % filtered.length;
+    this.wantedCursor += 1;
+    return filtered[idx];
+  }
+
+  private ensureReachableWantedWord(): void {
+    const reachable = this.getReachableWantedWordIds();
+    if (!reachable.includes(this.state.wantedWordId)) {
+      this.state.wantedWordId = reachable[0];
+    }
   }
 
   private spawnDirtBurst(layer: number, count: number): void {
@@ -1488,8 +1560,7 @@ export class EscapeWorld3D {
     sfx.playCoin();
 
     if (bonusCount > 0 && wantedWord) {
-      this.wantedCursor = (this.wantedCursor + 1) % UNIT5_WORDS.length;
-      this.state.wantedWordId = UNIT5_WORDS[this.wantedCursor].id;
+      this.state.wantedWordId = this.pickReachableWantedWord(wantedWord.id);
       this.showToast(`⭐ 2× WANTED "${wantedWord.en}" BONUS! Sold all for +${total} 🪙!`, '#fde047', 4.8);
       this.showDialogue(
         `🧑‍🔧 Friend at Desk`,
@@ -1499,6 +1570,7 @@ export class EscapeWorld3D {
       );
       speech.speakAmbient(wantedWord.exampleSentence, 0.84, 600);
     } else {
+      this.ensureReachableWantedWord();
       this.showToast(`Sold all items for +${total} 🪙 Coins!`, '#fde047', 4.0);
     }
 

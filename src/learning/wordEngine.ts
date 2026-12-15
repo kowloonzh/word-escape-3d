@@ -583,10 +583,22 @@ export class ProgressiveWordEngine {
     if (nextChar) this.handleLetter(nextChar);
   }
 
-  public close(): void {
+  /**
+   * Close active challenge. If flushSolved is true and the player already solved
+   * the challenge (waiting in the 1.65s celebration window), immediately apply
+   * the earned reward instead of dropping it.
+   */
+  public close(flushSolved = false): boolean {
+    const solvedChallenge = flushSolved && this.active?.solved ? this.active : null;
     this.clearTimers();
     this.active = null;
     this.emit();
+    if (solvedChallenge) {
+      const label = solvedChallenge.word?.en || solvedChallenge.sentence?.fullSentence || '';
+      this.onReward(solvedChallenge.rewardType, label);
+      return true;
+    }
+    return false;
   }
 
   private completeSuccess(): void {

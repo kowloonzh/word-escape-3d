@@ -307,12 +307,22 @@ export function createWallCluePosterTexture(
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
 
+  let disposed = false;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
+    if (disposed) return;
     drawPoster(img);
     tex.needsUpdate = true;
   };
+  img.onerror = () => {
+    // Keep clean text-only fallback poster if image fails to load
+  };
+  tex.addEventListener('dispose', () => {
+    disposed = true;
+    img.onload = null;
+    img.onerror = null;
+  });
   img.src = imageUrl;
 
   return tex;

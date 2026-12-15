@@ -104,6 +104,7 @@ let ws: WebSocket | null = null;
 let world: EscapeWorld3D | null = null;
 let bustedPending = false;
 let activeClue: WallClueDef | null = null;
+let clueOpenedAt = 0;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
 
@@ -140,6 +141,7 @@ function openWordBoost(rewardType: BoostRewardType, label: string, forcedWordId?
 
 function openWallClue(clue: WallClueDef): void {
   activeClue = clue;
+  clueOpenedAt = performance.now();
   clueLessonBadge.textContent = `🖼️ ${clue.lesson.toUpperCase()} WALL PHOTO CLUE`;
   clueImg.src = clue.imageUrl;
   clueSentence.textContent = `“${clue.sentence}”`;
@@ -164,24 +166,42 @@ function openWallClue(clue: WallClueDef): void {
   syncHudToPhones();
 }
 
-function closeWallClue(): void {
+function closeWallClue(fromHostGesture = false): void {
   activeClue = null;
   screenClue.classList.add('hidden');
   if (world && world.state.screen === 'clue') {
     world.setScreen('playing');
+    if (fromHostGesture) world.restorePointerLockIfNeeded();
   }
   syncHudToPhones();
 }
 
-function closeWordBoostModal(): void {
-  wordEngine.close();
+function closeShopModal(fromHostGesture = false): void {
+  screenShop.classList.add('hidden');
+  if (world && world.state.screen === 'shop') {
+    world.setScreen('playing');
+    if (fromHostGesture) world.restorePointerLockIfNeeded();
+  }
+  syncHudToPhones();
+}
+
+function closeWordBoostModal(fromHostGesture = false): void {
+  const flushedReward = wordEngine.close(true);
   screenWordBoost.classList.add('hidden');
   if (!world) return;
+  if (flushedReward) {
+    if (fromHostGesture && world.state.screen === 'playing') {
+      world.restorePointerLockIfNeeded();
+    }
+    syncHudToPhones();
+    return;
+  }
   if (bustedPending) {
     world.setScreen('busted');
     screenBusted.classList.remove('hidden');
   } else if (world.state.screen === 'word_boost') {
     world.setScreen('playing');
+    if (fromHostGesture) world.restorePointerLockIfNeeded();
   }
   syncHudToPhones();
 }
@@ -572,15 +592,24 @@ function syncHudToPhones(vibrate?: number | number[]): void {
   sendWs(msg);
 }
 
-// Keyboard shortcuts inside Word Boost Modal & Wall Clue Modal
+// Keyboard shortcuts inside Word Boost Modal, Wall Clue Modal & Shop
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
 
   if (activeClue) {
-    if (e.code === 'Escape' || e.code === 'KeyF') {
+    // Ignore the exact keydown event that just opened the Wall Clue (prevents F flash-close!)
+    if (e.defaultPrevented || performance.now() - clueOpenedAt < 120) return;
+    const focusedBtn = document.activeElement?.tagName === 'BUTTON';
+    if (e.code === 'Escape' || e.code === 'KeyF' || (e.code === 'Space' && !focusedBtn)) {
       e.preventDefault();
-      closeWallClue();
+      closeWallClue(true);
     }
+    return;
+  }
+
+  if (world?.state.screen === 'shop' && e.code === 'Escape') {
+    e.preventDefault();
+    closeShopModal(true);
     return;
   }
 
@@ -646,17 +675,14 @@ document.getElementById('btn-wm-ready')!.addEventListener('click', () => wordEng
 btnWmUndo.addEventListener('click', () => wordEngine.handleUndo());
 btnWmHint.addEventListener('click', () => wordEngine.handleHint());
 btnWmMic.addEventListener('click', () => wordEngine.startVoiceCheck());
-document.getElementById('btn-wm-close')!.addEventListener('click', () => closeWordBoostModal());
+document.getElementById('btn-wm-close')!.addEventListener('click', () => closeWordBoostModal(true));
 
 // Shop Controls
-document.getElementById('btn-shop-close')!.addEventListener('click', () => {
-  screenShop.classList.add('hidden');
-  world?.setScreen('playing');
-});
+document.getElementById('btn-shop-close')!.addEventListener('click', () => closeShopModal(true));
 
 // Wall Clue Controls
-document.getElementById('btn-clue-close')!.addEventListener('click', () => closeWallClue());
-document.getElementById('btn-clue-done')!.addEventListener('click', () => closeWallClue());
+document.getElementById('btn-clue-close')!.addEventListener('click', () => closeWallClue(true));
+document.getElementById('btn-clue-done')!.addEventListener('click', () => closeWallClue(true));
 document.getElementById('btn-clue-hear')!.addEventListener('click', () => {
   if (activeClue) speech.speak(activeClue.sentence, 0.8);
 });
