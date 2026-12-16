@@ -252,22 +252,25 @@ export function createWallCluePosterTexture(
     ctx.lineWidth = 10;
     ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
 
-    // Top lesson header
+    ctx.textBaseline = 'alphabetic';
+    const maxTextW = c.width - 56;
+
+    // Top lesson header (2 stacked rows so lesson title & words label NEVER overlap!)
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(18, 18, c.width - 36, 44);
+    ctx.fillRect(18, 16, c.width - 36, 62);
     ctx.fillStyle = accentColor;
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(lesson.toUpperCase(), 30, 48);
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(lesson.toUpperCase(), c.width / 2, 39, maxTextW);
     ctx.fillStyle = '#fde047';
-    ctx.textAlign = 'right';
-    ctx.fillText(wordsLabel, c.width - 30, 48);
+    ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText(wordsLabel, c.width / 2, 65, maxTextW);
 
     // Art window
     const ax = 24;
-    const ay = 70;
+    const ay = 86;
     const aw = c.width - 48;
-    const ah = 212;
+    const ah = 200;
     if (img && img.complete && img.naturalWidth > 0) {
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const boxRatio = aw / ah;
@@ -293,14 +296,14 @@ export function createWallCluePosterTexture(
 
     // Bottom sentence banner
     ctx.fillStyle = '#0b1220';
-    ctx.fillRect(18, 290, c.width - 36, 76);
+    ctx.fillRect(18, 294, c.width - 36, 72);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(sentence, c.width / 2, 326, c.width - 54);
+    ctx.fillText(sentence, c.width / 2, 323, maxTextW);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 15px system-ui, sans-serif';
-    ctx.fillText('Press [F] or Click to Read & Hear!', c.width / 2, 354);
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.fillText('Press [F] or Click to Read & Hear!', c.width / 2, 351, maxTextW);
   };
 
   drawPoster();

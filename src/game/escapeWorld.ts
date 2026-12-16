@@ -378,8 +378,61 @@ interface InteractableDef {
   id: string;
   hitMeshes: THREE.Object3D[];
   outline: THREE.LineSegments;
+  getOutline?: () => THREE.LineSegments;
   getPrompt: () => string | null;
 }
+
+type SortingBinIndex = 0 | 1 | 2;
+
+const SORTING_BINS: ReadonlyArray<{
+  index: SortingBinIndex;
+  id: 'bin_0' | 'bin_1' | 'bin_2';
+  name: string;
+  emoji: string;
+  category: string;
+  items: ReadonlyArray<string>;
+  color: string;
+  bagColor: string;
+  emissive: string;
+  x: number;
+}> = [
+  {
+    index: 0,
+    id: 'bin_0',
+    name: 'BLUE',
+    emoji: '♻️',
+    category: 'Recyclable',
+    items: ['newspaper', 'plastic bottle', 'tin can'],
+    color: '#0284c7',
+    bagColor: '#38bdf8',
+    emissive: '#0284c7',
+    x: -0.46
+  },
+  {
+    index: 1,
+    id: 'bin_1',
+    name: 'RED',
+    emoji: '☢️',
+    category: 'Harmful',
+    items: ['old battery', 'broken bulb', 'paint can'],
+    color: '#dc2626',
+    bagColor: '#f87171',
+    emissive: '#dc2626',
+    x: 0
+  },
+  {
+    index: 2,
+    id: 'bin_2',
+    name: 'GREEN',
+    emoji: '🌿',
+    category: 'Eco Waste',
+    items: ['banana peel', 'apple core', 'dry leaves'],
+    color: '#16a34a',
+    bagColor: '#4ade80',
+    emissive: '#16a34a',
+    x: 0.46
+  }
+];
 
 interface Box2D {
   minX: number;
@@ -510,7 +563,15 @@ export class EscapeWorld3D {
 
   // Unit 6 Bespoke 3D Landmark Repair Consoles + 4 Brand-New Non-Repeating Unit Modes (U1/U2/U3/U7)!
   private consoleRoot = new THREE.Group();
-  private consoleHitCylinder!: THREE.Mesh;
+  private holeOutline!: THREE.LineSegments;
+  private consoleOutline!: THREE.LineSegments;
+  private lanternsOutline!: THREE.LineSegments;
+  private crystalsOutline!: THREE.LineSegments;
+  private portalOutline!: THREE.LineSegments;
+  private consoleModeHitMeshes: THREE.Object3D[] = [];
+  private lanternsHitMeshes: THREE.Object3D[] = [];
+  private crystalsHitMeshes: THREE.Object3D[] = [];
+  private portalHitMeshes: THREE.Object3D[] = [];
   private consoleGroups = new Map<LevelId, THREE.Group>();
   private consoleSpinners: THREE.Object3D[] = [];
   private consolePillars: THREE.Mesh[] = [];
@@ -518,18 +579,32 @@ export class EscapeWorld3D {
 
   private targetsRoot = new THREE.Group();
   private targetOrbs: THREE.Mesh[] = [];
+  private targetOrbPopTimers: number[] = [0, 0, 0];
+  private targetsOrbitAngle = 0;
   private lanternsRoot = new THREE.Group();
   private solarWheel!: THREE.Object3D;
   private skyLanterns: THREE.Group[] = [];
   private sortingRoot = new THREE.Group();
+  private sortingBinGroups: THREE.Group[] = [];
+  private sortingBinBodyMats: THREE.MeshStandardMaterial[] = [];
+  private sortingTargetBin: SortingBinIndex = 0;
+  private sortingCurrentItem = 'newspaper';
+  private sortingWrongBinIndex = -1;
+  private sortingWrongTimer = 0;
+  private sortingSuccessTimer = 0;
   private ecoBagMesh!: THREE.Mesh;
+  private ecoBagRing!: THREE.Mesh;
   private ecoBarFill!: THREE.Mesh;
   private sportsRoot = new THREE.Group();
   private sportsBullseye!: THREE.Object3D;
+  private sportsBullseyeOuterMat!: THREE.MeshStandardMaterial;
+  private sportsHitFlashTimer = 0;
+  private sportsMovePhase = 0;
   private olympicRings: THREE.Mesh[] = [];
   private crystalsRoot = new THREE.Group();
   private crystalTowers: THREE.Mesh[] = [];
   private crystalCore!: THREE.Mesh;
+  private crystalsOrbitAngle = 0;
   private portalRoot = new THREE.Group();
   private portalRings: THREE.Mesh[] = [];
   private portalGems: THREE.Mesh[] = [];
@@ -655,10 +730,11 @@ export class EscapeWorld3D {
   private addGlowOutline(
     obj: THREE.Object3D,
     boxSize: [number, number, number],
-    offset: [number, number, number] = [0, 0, 0]
+    offset: [number, number, number] = [0, 0, 0],
+    color = '#22ff66'
   ): THREE.LineSegments {
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxSize[0], boxSize[1], boxSize[2]));
-    const mat = new THREE.LineBasicMaterial({ color: '#22ff66', linewidth: 2 });
+    const mat = new THREE.LineBasicMaterial({ color, linewidth: 2 });
     const lines = new THREE.LineSegments(geo, mat);
     lines.position.set(offset[0], offset[1], offset[2]);
     lines.visible = false;
@@ -798,7 +874,7 @@ export class EscapeWorld3D {
     this.room2DoorSign.position.set(0, 2.74, 2.86);
     this.scene.add(this.room2DoorSign);
 
-    this.occluderMeshes.push(leftWall, rightWall, partLeft, partRight, partHeader, room2BackWall, this.room2Door);
+    this.occluderMeshes.push(ceiling, leftWall, rightWall, partLeft, partRight, partHeader, room2BackWall, this.room2Door);
 
     this.interactables.push({
       id: 'room2_door',
@@ -1017,9 +1093,9 @@ export class EscapeWorld3D {
     this.holeRimMesh = holeBottom;
     this.holeRimMesh.visible = false;
 
-    // Generous double-sided invisible cylinder hitbox so clicking or aiming near the hole always works!
+    // Compact double-sided invisible cylinder hitbox fitted tightly to the floor tunnel opening
     this.holeHitCylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.15, 1.15, 1.0, 16),
+      new THREE.CylinderGeometry(0.9, 0.9, 0.45, 16),
       new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0,
@@ -1027,7 +1103,7 @@ export class EscapeWorld3D {
         side: THREE.DoubleSide
       })
     );
-    this.holeHitCylinder.position.y = 0.5;
+    this.holeHitCylinder.position.y = 0.22;
     this.holeHitCylinder.visible = false;
     holeGroup.add(this.holeHitCylinder);
 
@@ -1082,51 +1158,44 @@ export class EscapeWorld3D {
     holeGroup.add(this.ladderGroup);
 
     const holeOutline = this.addGlowOutline(holeGroup, [1.7, 0.25, 1.7], [0, 0.12, 0]);
+    this.holeOutline = holeOutline;
     this.scene.add(holeGroup);
 
-    // ===== 2B. UNIT 6 BESPOKE 3D LANDMARK REPAIR CONSOLES (centerpiece at 0, 0, -0.15) =====
+    // ===== 2B. UNIT 6 BESPOKE 3D LANDMARK REPAIR CONSOLES & MODE-SPECIFIC 3D PROPS =====
     this.buildLandmarkConsoles();
 
     this.interactables.push({
       id: 'tunnel',
-      hitMeshes: [this.holeRimMesh, this.holeMesh, this.holeHitCylinder, this.consoleHitCylinder],
+      hitMeshes: [
+        this.holeRimMesh,
+        this.holeMesh,
+        this.holeHitCylinder,
+        ...this.consoleModeHitMeshes,
+        ...this.lanternsHitMeshes,
+        ...this.crystalsHitMeshes,
+        ...this.portalHitMeshes
+      ],
       outline: holeOutline,
+      getOutline: () => {
+        if (this.state.mode === 'console') return this.consoleOutline;
+        if (this.state.mode === 'lanterns') return this.lanternsOutline;
+        if (this.state.mode === 'crystals') return this.crystalsOutline;
+        if (this.state.mode === 'portal') return this.portalOutline;
+        return this.holeOutline;
+      },
       getPrompt: () => {
-        const unit = getUnitDef(this.state.unitId);
-        const tools = unit.tools;
+        const mode = this.state.mode;
+        // targets, sorting, and sports have their own dedicated interactive 3D targets!
+        if (mode === 'targets' || mode === 'sorting' || mode === 'sports') return null;
+        if (mode === 'tunnel' && !this.state.rugOpen) return null;
+        const prereq = this.getCenterPrereqOrExitPrompt();
+        if (prereq) return prereq;
         const theme = getSceneTheme(this.state.unitId, this.state.levelId);
-        const isCenterProp = this.state.mode !== 'tunnel';
-        if (!isCenterProp && !this.state.rugOpen) return null;
-        const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
-        if (this.state.tunnelPercent >= 100) {
-          if (this.state.verifiedClues.length < levelClues.length) {
-            return `🖼️ Check 4 Photos first! (${this.state.verifiedClues.length}/4)`;
-          }
-          if (this.state.hasFlightPass) {
-            return '🚀 [Click] FINAL TEST & FLY!';
-          }
-          return `🔐 Open Safe in Room 2 first!`;
-        }
-        if (this.state.toolLevel === 0) {
-          return `⬅️ Get ${tools[1].name} on Left first!`;
-        }
-        const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
-        const chapterClue = levelClues[layer];
-        if (!this.state.verifiedClues.includes(chapterClue.id)) {
-          return `🖼️ Check Photo ${layer + 1} first!`;
-        }
-        const neededTool = layer + 1;
-        if (this.state.toolLevel < neededTool) {
-          return `➡️ Tool Desk: Free ${tools[neededTool].name}!`;
-        }
         const pct = Math.floor(this.state.tunnelPercent);
-        if (this.state.mode === 'targets') return `⚡ [Click] STRIKE RUNES! (${pct}%)`;
-        if (this.state.mode === 'lanterns') return `🏮 [Click] LIGHT LANTERN! (${pct}%)`;
-        if (this.state.mode === 'sorting') return `♻️ [Click] SORT BAG! (${pct}%)`;
-        if (this.state.mode === 'sports') return `🏅 [Click] SHOOT GOAL! (${pct}%)`;
-        if (this.state.mode === 'crystals') return `🔮 [Click] CHARGE CRYSTAL! (${pct}%)`;
-        if (this.state.mode === 'portal') return `🌌 [Click] POWER STARGATE! (${pct}%)`;
-        return this.state.mode === 'console'
+        if (mode === 'lanterns') return `🏮 [Click] LIGHT LANTERN! (${pct}%)`;
+        if (mode === 'crystals') return `🔮 [Click] CHARGE CRYSTAL! (${pct}%)`;
+        if (mode === 'portal') return `🌌 [Click] POWER STARGATE! (${pct}%)`;
+        return mode === 'console'
           ? `⚙️ [Click] FIX ${theme.consoleName || 'CONSOLE'} (${pct}%)`
           : `⛏️ [Click] DIG! (${pct}%)`;
       }
@@ -1259,18 +1328,15 @@ export class EscapeWorld3D {
     this.consoleRoot.position.set(0, 0, -0.15);
     this.consoleRoot.visible = false;
 
-    this.consoleHitCylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.96, 0.96, 1.75, 16),
+    const makeHitMat = () =>
       new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0,
         depthWrite: false,
         side: THREE.DoubleSide
-      })
-    );
-    this.consoleHitCylinder.position.y = 0.88;
-    this.consoleHitCylinder.visible = false;
-    this.consoleRoot.add(this.consoleHitCylinder);
+      });
+
+    this.consoleOutline = this.addGlowOutline(this.consoleRoot, [1.5, 2.02, 1.5], [0, 1.01, 0]);
 
     this.consoleExitRing = new THREE.Mesh(
       new THREE.RingGeometry(0.76, 0.96, 28),
@@ -1312,7 +1378,10 @@ export class EscapeWorld3D {
     orbit2.position.y = 1.24;
     orbit2.rotation.y = 0.7;
     orbit2.rotation.x = 0.5;
-    c1.add(base1, rim1, globe, orbit1, orbit2);
+    const c1Hit = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 1.8, 16), makeHitMat());
+    c1Hit.position.y = 0.9;
+    c1.add(base1, rim1, globe, orbit1, orbit2, c1Hit);
+    this.consoleModeHitMeshes.push(c1Hit);
     this.consoleSpinners.push(globe, orbit1, orbit2);
     this.consoleRoot.add(c1);
     this.consoleGroups.set(1, c1);
@@ -1341,7 +1410,10 @@ export class EscapeWorld3D {
     ringRed.position.y = 1.64;
     const beaconTop = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), cyanGlow);
     beaconTop.position.y = 1.92;
-    c2.add(base2, spire, ringBlue, ringWhite, ringRed, beaconTop);
+    const c2Hit = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 2.0, 16), makeHitMat());
+    c2Hit.position.y = 1.0;
+    c2.add(base2, spire, ringBlue, ringWhite, ringRed, beaconTop, c2Hit);
+    this.consoleModeHitMeshes.push(c2Hit);
     this.consoleSpinners.push(spire, ringBlue, ringWhite, ringRed);
     c2.visible = false;
     this.consoleRoot.add(c2);
@@ -1363,7 +1435,10 @@ export class EscapeWorld3D {
     gear2.position.set(0.34, 0.96, 0.08);
     const gear3 = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 8, 10), cyanGlow);
     gear3.position.set(-0.32, 0.96, 0.08);
-    c3.add(base3, dialFace, gear1, gear2, gear3);
+    const c3Hit = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 1.68, 16), makeHitMat());
+    c3Hit.position.y = 0.84;
+    c3.add(base3, dialFace, gear1, gear2, gear3, c3Hit);
+    this.consoleModeHitMeshes.push(c3Hit);
     this.consoleSpinners.push(gear1, gear2, gear3);
     c3.visible = false;
     this.consoleRoot.add(c3);
@@ -1398,7 +1473,10 @@ export class EscapeWorld3D {
       c4.add(pil);
       this.consolePillars.push(pil);
     }
-    c4.add(base4, unOrb);
+    const c4Hit = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.68, 16), makeHitMat());
+    c4Hit.position.y = 0.84;
+    c4.add(base4, unOrb, c4Hit);
+    this.consoleModeHitMeshes.push(c4Hit);
     this.consoleSpinners.push(unOrb);
     c4.visible = false;
     this.consoleRoot.add(c4);
@@ -1413,6 +1491,7 @@ export class EscapeWorld3D {
     const altarRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.04, 8, 24), brassMat);
     altarRing.rotation.x = Math.PI / 2;
     altarRing.position.y = 0.26;
+    const altarOutline = this.addGlowOutline(this.targetsRoot, [1.6, 0.34, 1.6], [0, 0.17, 0]);
     this.targetsRoot.add(altarBase, altarRing);
     const orbColors = ['#fbbf24', '#4ade80', '#f97316'];
     for (let i = 0; i < 3; i++) {
@@ -1427,9 +1506,37 @@ export class EscapeWorld3D {
         })
       );
       orb.position.set((i - 1) * 0.46, 1.15 + (i === 1 ? 0.28 : 0), 0);
+      // Compact kid-friendly invisible hit sphere (radius 0.28) orbiting with each rune orb so real aiming is required!
+      const orbHit = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), makeHitMat());
+      orb.add(orbHit);
+      const orbOutline = this.addGlowOutline(orb, [0.56, 0.56, 0.56], [0, 0, 0]);
       this.targetOrbs.push(orb);
       this.targetsRoot.add(orb);
+
+      this.interactables.push({
+        id: `rune_${i}`,
+        hitMeshes: [orb, orbHit],
+        outline: orbOutline,
+        getPrompt: () => {
+          if (this.state.mode !== 'targets') return null;
+          const prereq = this.getCenterPrereqOrExitPrompt();
+          if (prereq) return prereq;
+          return `⚡ [Click] STRIKE RUNE! (${Math.floor(this.state.tunnelPercent)}%)`;
+        }
+      });
     }
+    // Altar clickable: at 100% triggers exit; before 100% guides kid to aim at the flying runes above!
+    this.interactables.push({
+      id: 'targets_exit',
+      hitMeshes: [altarBase, altarRing],
+      outline: altarOutline,
+      getPrompt: () => {
+        if (this.state.mode !== 'targets') return null;
+        const prereq = this.getCenterPrereqOrExitPrompt();
+        if (prereq) return prereq;
+        return '⚡ Aim at the flying runes above!';
+      }
+    });
     this.targetsRoot.visible = false;
     this.consoleRoot.add(this.targetsRoot);
 
@@ -1447,7 +1554,11 @@ export class EscapeWorld3D {
     innerRing.position.y = 0.06;
     wheelDisc.add(discBody, innerRing);
     this.solarWheel = wheelDisc;
-    this.lanternsRoot.add(wheelStand, wheelDisc);
+    const lanternWheelHit = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.35, 16), makeHitMat());
+    lanternWheelHit.position.y = 0.68;
+    this.lanternsHitMeshes.push(wheelStand, discBody, lanternWheelHit);
+    this.lanternsOutline = this.addGlowOutline(this.lanternsRoot, [1.5, 1.98, 1.5], [0, 0.99, 0]);
+    this.lanternsRoot.add(wheelStand, wheelDisc, lanternWheelHit);
     const lanternMat = new THREE.MeshStandardMaterial({
       color: '#ef4444',
       emissive: '#f59e0b',
@@ -1459,51 +1570,123 @@ export class EscapeWorld3D {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.28, 10), lanternMat);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.05, 10), brassMat);
       cap.position.y = 0.16;
-      lg.add(body, cap);
+      const lHit = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), makeHitMat());
+      lg.add(body, cap, lHit);
       const ang = (i * Math.PI) / 2;
       lg.position.set(Math.cos(ang) * 0.44, 1.0, Math.sin(ang) * 0.44);
       this.skyLanterns.push(lg);
+      this.lanternsHitMeshes.push(body, lHit);
       this.lanternsRoot.add(lg);
     }
     this.lanternsRoot.visible = false;
     this.consoleRoot.add(this.lanternsRoot);
 
-    // ===== UNIT 3 (sorting): 3-Color Recycling Bins + Hopping Eco Bag =====
+    // ===== UNIT 3 (sorting): Real 3-Color Recycling Bins + Glowing Target Eco Bag =====
     const deck3 = new THREE.Mesh(
-      new THREE.BoxGeometry(1.42, 0.12, 0.72),
+      new THREE.BoxGeometry(1.48, 0.12, 0.74),
       new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.75 })
     );
     deck3.position.y = 0.06;
     this.sortingRoot.add(deck3);
-    const binDefs: Array<[number, string]> = [
-      [-0.44, '#0284c7'],
-      [0, '#dc2626'],
-      [0.44, '#16a34a']
-    ];
-    for (const [bx, col] of binDefs) {
-      const bin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.34, 0.62, 0.38),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 })
-      );
-      bin.position.set(bx, 0.43, 0);
+    for (const def of SORTING_BINS) {
+      const binGroup = new THREE.Group();
+      binGroup.position.set(def.x, 0, 0);
+
+      const binMat = new THREE.MeshStandardMaterial({
+        color: def.color,
+        emissive: def.emissive,
+        emissiveIntensity: 0.18,
+        roughness: 0.42
+      });
+      const binBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.66, 0.4), binMat);
+      binBody.position.y = 0.45;
       const lid = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.07, 0.42),
+        new THREE.BoxGeometry(0.4, 0.08, 0.44),
         new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
       );
-      lid.position.set(bx, 0.76, 0);
-      this.sortingRoot.add(bin, lid);
+      lid.position.y = 0.8;
+      const topBadge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.03, 0.28),
+        new THREE.MeshStandardMaterial({
+          color: def.bagColor,
+          emissive: def.emissive,
+          emissiveIntensity: 0.45,
+          roughness: 0.3
+        })
+      );
+      topBadge.position.y = 0.855;
+      // Non-overlapping per-bin hitbox (width 0.42 < 0.46 bin spacing!)
+      const binHit = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.88, 0.52), makeHitMat());
+      binHit.position.y = 0.5;
+
+      const binOutline = this.addGlowOutline(binGroup, [0.44, 0.9, 0.5], [0, 0.5, 0]);
+      binGroup.add(binBody, lid, topBadge, binHit);
+      this.sortingBinGroups.push(binGroup);
+      this.sortingBinBodyMats.push(binMat);
+      this.sortingRoot.add(binGroup);
+
+      this.interactables.push({
+        id: def.id,
+        hitMeshes: [binBody, lid, topBadge, binHit],
+        outline: binOutline,
+        getPrompt: () => {
+          if (this.state.mode !== 'sorting') return null;
+          const prereq = this.getCenterPrereqOrExitPrompt();
+          if (prereq) return prereq;
+          const targetBin = SORTING_BINS[this.sortingTargetBin];
+          const pct = Math.floor(this.state.tunnelPercent);
+          const itemLabel = this.sortingCurrentItem;
+          if (pct >= 50) {
+            if (def.index === this.sortingTargetBin) {
+              return `${targetBin.emoji} Toss "${itemLabel}" → ${targetBin.category}! (${pct}%)`;
+            }
+            return `${targetBin.emoji} Sort "${itemLabel}" (${targetBin.category})! (Here: ${def.category})`;
+          }
+          if (def.index === this.sortingTargetBin) {
+            return `${targetBin.emoji} "${itemLabel}" → ${targetBin.name} Bin! (${pct}%)`;
+          }
+          return `${targetBin.emoji} "${itemLabel}" → ${targetBin.name} Bin! (This is ${def.name})`;
+        }
+      });
     }
     this.ecoBagMesh = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.15, 0),
-      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#ca8a04', emissiveIntensity: 0.55 })
+      new THREE.DodecahedronGeometry(0.2, 0),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.85, roughness: 0.25 })
     );
-    this.ecoBagMesh.position.set(0, 1.25, 0);
+    this.ecoBagMesh.position.set(0, 1.3, 0);
+    const ecoBagHit = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), makeHitMat());
+    this.ecoBagMesh.add(ecoBagHit);
+    const ecoBagOutline = this.addGlowOutline(this.ecoBagMesh, [0.5, 0.5, 0.5], [0, 0, 0], '#fde047');
+
+    this.ecoBagRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.028, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+    );
+    this.ecoBagRing.position.set(0, 1.3, 0);
+
+    this.interactables.push({
+      id: 'eco_bag',
+      hitMeshes: [this.ecoBagMesh, ecoBagHit],
+      outline: ecoBagOutline,
+      getPrompt: () => {
+        if (this.state.mode !== 'sorting') return null;
+        const prereq = this.getCenterPrereqOrExitPrompt();
+        if (prereq) return prereq;
+        const targetBin = SORTING_BINS[this.sortingTargetBin];
+        const pct = Math.floor(this.state.tunnelPercent);
+        return pct >= 50
+          ? `${targetBin.emoji} Sort "${this.sortingCurrentItem}" (${targetBin.category})!`
+          : `${targetBin.emoji} "${this.sortingCurrentItem}" → ${targetBin.name} Bin!`;
+      }
+    });
+
     this.ecoBarFill = new THREE.Mesh(
       new THREE.BoxGeometry(1.25, 0.12, 0.08),
       new THREE.MeshBasicMaterial({ color: '#4ade80' })
     );
-    this.ecoBarFill.position.set(0, 1.56, -0.26);
-    this.sortingRoot.add(this.ecoBagMesh, this.ecoBarFill);
+    this.ecoBarFill.position.set(0, 1.72, -0.26);
+    this.sortingRoot.add(this.ecoBagMesh, this.ecoBagRing, this.ecoBarFill);
+    this.setSortingTargetBin(0);
     this.sortingRoot.visible = false;
     this.consoleRoot.add(this.sortingRoot);
 
@@ -1522,18 +1705,23 @@ export class EscapeWorld3D {
     );
     netPlane.position.set(0, 0.74, -0.22);
     const bullseyeGroup = new THREE.Group();
-    const bOuter = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.24, 0.06, 20),
-      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.5 })
-    );
+    this.sportsBullseyeOuterMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#dc2626',
+      emissiveIntensity: 0.55
+    });
+    const bOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 20), this.sportsBullseyeOuterMat);
     bOuter.rotation.x = Math.PI / 2;
     const bCenter = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16),
-      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#eab308', emissiveIntensity: 0.7 })
+      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#eab308', emissiveIntensity: 0.75 })
     );
     bCenter.rotation.x = Math.PI / 2;
-    bullseyeGroup.add(bOuter, bCenter);
-    bullseyeGroup.position.set(0, 0.96, -0.05);
+    // Tight kid-friendly invisible hit sphere (radius 0.28 vs 0.24 visual bullseye) so real aiming is required!
+    const bullseyeHitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), makeHitMat());
+    const bullseyeOutline = this.addGlowOutline(bullseyeGroup, [0.58, 0.58, 0.24], [0, 0, 0]);
+    bullseyeGroup.add(bOuter, bCenter, bullseyeHitSphere);
+    bullseyeGroup.position.set(0, 0.92, -0.05);
     this.sportsBullseye = bullseyeGroup;
     this.sportsRoot.add(postL, postR, crossbar, netPlane, bullseyeGroup);
 
@@ -1553,6 +1741,30 @@ export class EscapeWorld3D {
       this.olympicRings.push(rMesh);
       this.sportsRoot.add(rMesh);
     }
+
+    const goalOutline = this.addGlowOutline(this.sportsRoot, [1.46, 2.02, 0.36], [0, 1.01, -0.18], '#fb923c');
+    this.interactables.push({
+      id: 'sports_bullseye',
+      hitMeshes: [bOuter, bCenter, bullseyeHitSphere],
+      outline: bullseyeOutline,
+      getPrompt: () => {
+        if (this.state.mode !== 'sports') return null;
+        const prereq = this.getCenterPrereqOrExitPrompt();
+        if (prereq) return prereq;
+        return `🎯 [Click] SHOOT BULLSEYE! (${Math.floor(this.state.tunnelPercent)}%)`;
+      }
+    });
+    this.interactables.push({
+      id: 'sports_goal',
+      hitMeshes: [postL, postR, crossbar, netPlane, ...this.olympicRings],
+      outline: goalOutline,
+      getPrompt: () => {
+        if (this.state.mode !== 'sports') return null;
+        const prereq = this.getCenterPrereqOrExitPrompt();
+        if (prereq) return prereq;
+        return '🎯 Aim at the moving bullseye!';
+      }
+    });
     this.sportsRoot.visible = false;
     this.consoleRoot.add(this.sportsRoot);
 
@@ -1565,7 +1777,9 @@ export class EscapeWorld3D {
     const compassRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.04, 8, 28), brassMat);
     compassRing.rotation.x = Math.PI / 2;
     compassRing.position.y = 0.27;
+    this.crystalsOutline = this.addGlowOutline(this.crystalsRoot, [1.62, 1.98, 1.62], [0, 0.99, 0]);
     this.crystalsRoot.add(vaultBase, compassRing);
+    this.crystalsHitMeshes.push(vaultBase);
     const crystalColors = ['#34d399', '#f43f5e', '#38bdf8'];
     for (let i = 0; i < 3; i++) {
       const ang = (i * Math.PI * 2) / 3;
@@ -1581,7 +1795,10 @@ export class EscapeWorld3D {
       );
       tower.scale.set(0.75, 1.65, 0.75);
       tower.position.set(Math.cos(ang) * 0.52, 0.92, Math.sin(ang) * 0.52);
+      const tHit = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), makeHitMat());
+      tower.add(tHit);
       this.crystalTowers.push(tower);
+      this.crystalsHitMeshes.push(tower, tHit);
       this.crystalsRoot.add(tower);
     }
     this.crystalCore = new THREE.Mesh(
@@ -1595,7 +1812,13 @@ export class EscapeWorld3D {
       })
     );
     this.crystalCore.position.set(0, 1.32, 0);
-    this.crystalsRoot.add(this.crystalCore);
+    const coreHit = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), makeHitMat());
+    this.crystalCore.add(coreHit);
+    // Compact central energy column hitbox filling the 0.3..1.5m gap between vault base and floating crystal core
+    const crystalCenterHit = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 1.5, 14), makeHitMat());
+    crystalCenterHit.position.y = 0.85;
+    this.crystalsHitMeshes.push(this.crystalCore, coreHit, crystalCenterHit);
+    this.crystalsRoot.add(this.crystalCore, crystalCenterHit);
     this.crystalsRoot.visible = false;
     this.consoleRoot.add(this.crystalsRoot);
 
@@ -1648,11 +1871,52 @@ export class EscapeWorld3D {
       })
     );
     this.portalVortex.position.set(0, 1.12, -0.06);
-    this.portalRoot.add(this.portalVortex);
+    // Compact vertical hit disc tightly matching the 0.88m-radius Stargate rings (y = 0.22..2.02 <= 2.2m!)
+    const portalHitDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.36, 20), makeHitMat());
+    portalHitDisc.rotation.x = Math.PI / 2;
+    portalHitDisc.position.set(0, 1.12, -0.05);
+    this.portalOutline = this.addGlowOutline(this.portalRoot, [1.82, 2.02, 0.62], [0, 1.02, -0.03]);
+    this.portalHitMeshes.push(gateBase, portalHitDisc);
+    this.portalRoot.add(this.portalVortex, portalHitDisc);
     this.portalRoot.visible = false;
     this.consoleRoot.add(this.portalRoot);
 
+    // 100% Exit ring, wood sorting deck & floating goal beacon clickable at 100% so kids can click any bright exit cue!
+    // Note: consoleExitRing has rotation.x = -PI/2, so counter-rotate exitRingHit to stay flat on the floor!
+    const exitRingHit = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.28, 20), makeHitMat());
+    exitRingHit.rotation.x = Math.PI / 2;
+    exitRingHit.position.set(0, 0, 0.12);
+    this.consoleExitRing.add(exitRingHit);
+    const beaconHit = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), makeHitMat());
+    this.goalBeacon.add(beaconHit);
+    const centerExitOutline = this.addGlowOutline(this.consoleRoot, [1.85, 0.32, 1.85], [0, 0.16, 0], '#4ade80');
+    this.interactables.push({
+      id: 'center_exit',
+      hitMeshes: [this.consoleExitRing, exitRingHit, deck3, ...this.goalBeacon.children],
+      outline: centerExitOutline,
+      getPrompt: () => {
+        if (this.state.mode === 'tunnel' || this.state.tunnelPercent < 100) return null;
+        return this.getCenterPrereqOrExitPrompt();
+      }
+    });
+
     this.scene.add(this.consoleRoot);
+  }
+
+  private setSortingTargetBin(idx: SortingBinIndex): void {
+    this.sortingTargetBin = idx;
+    const def = SORTING_BINS[idx];
+    this.sortingCurrentItem = def.items[Math.floor(Math.random() * def.items.length)];
+    if (this.ecoBagMesh) {
+      const mat = this.ecoBagMesh.material as THREE.MeshStandardMaterial;
+      mat.color.set(def.bagColor);
+      mat.emissive.set(def.emissive);
+      mat.emissiveIntensity = 0.85;
+    }
+    if (this.ecoBagRing) {
+      const rMat = this.ecoBagRing.material as THREE.MeshBasicMaterial;
+      rMat.color.set(def.bagColor);
+    }
   }
 
   private buildRoom2ThemeProps(woodMat: THREE.Material): void {
@@ -1753,7 +2017,6 @@ export class EscapeWorld3D {
 
     this.rugGroup.visible = !isCenterProp;
     this.consoleRoot.visible = isCenterProp;
-    this.consoleHitCylinder.visible = isCenterProp;
     for (const [lid, grp] of this.consoleGroups.entries()) {
       grp.visible = mode === 'console' && lid === levelId;
     }
@@ -1924,6 +2187,16 @@ export class EscapeWorld3D {
         if (e.repeat) return;
         if (e.code === 'KeyF' || e.code === 'Space') {
           e.preventDefault();
+          e.stopImmediatePropagation();
+          if (document.pointerLockElement === dom) {
+            this.updateRaycast(false);
+          } else {
+            // Check pointer target first; if none, allow keyboard F/Space to interact with center crosshair target
+            this.updateRaycast(true);
+            if (!this.state.interactTarget) {
+              this.updateRaycastCenterOnly();
+            }
+          }
           this.triggerPrimaryInteract();
         } else if (e.code === 'KeyR') {
           this.toggleRugQuick();
@@ -1966,6 +2239,7 @@ export class EscapeWorld3D {
         sfx.unlock();
         if (e.button === 0) {
           if (document.pointerLockElement === dom) {
+            this.updateRaycast(false);
             this.triggerPrimaryInteract();
           } else {
             updatePointerNdc(e.clientX, e.clientY);
@@ -1986,9 +2260,9 @@ export class EscapeWorld3D {
         if (e.button !== 0 || !this.draggingLook) return;
         this.draggingLook = false;
         const dur = performance.now() - this.pointerDownTime;
-        if (this.state.screen === 'playing' && this.pointerMovedDist < 14 && dur < 500) {
+        if (this.state.screen === 'playing' && this.pointerMovedDist < 14 && dur < 800) {
           updatePointerNdc(e.clientX, e.clientY);
-          this.updateRaycast();
+          this.updateRaycast(true);
           if (this.state.interactTarget) {
             this.triggerPrimaryInteract();
           }
@@ -2037,6 +2311,9 @@ export class EscapeWorld3D {
     this.remoteMove.y = moveY;
     this.remoteMoveLastAt = performance.now();
     if (this.state.screen === 'playing') {
+      if (Math.abs(moveX) > 0.1 || Math.abs(moveY) > 0.1 || Math.abs(lookDX) > 0.1 || Math.abs(lookDY) > 0.1) {
+        this.hasPointerPos = false;
+      }
       this.yaw -= lookDX * 0.006;
       this.pitch = Math.max(-1.15, Math.min(0.85, this.pitch - lookDY * 0.005));
     }
@@ -2117,7 +2394,32 @@ export class EscapeWorld3D {
     this.yaw = 0.25;
     this.pitch = -0.12;
     this.unlockedLayer = 0;
+    this.targetOrbPopTimers = [0, 0, 0];
+    this.targetOrbs.forEach((orb) => orb.scale.set(1, 1, 1));
+    this.sortingWrongBinIndex = -1;
+    this.sortingWrongTimer = 0;
+    this.sortingSuccessTimer = 0;
+    this.sortingBinGroups.forEach((grp, idx) => {
+      grp.position.x = SORTING_BINS[idx].x;
+      if (this.sortingBinBodyMats[idx]) {
+        this.sortingBinBodyMats[idx].emissive.set(SORTING_BINS[idx].emissive);
+        this.sortingBinBodyMats[idx].emissiveIntensity = 0.18;
+      }
+    });
+    this.setSortingTargetBin(Math.floor(Math.random() * 3) as SortingBinIndex);
+    this.sportsHitFlashTimer = 0;
+    if (this.sportsBullseye) this.sportsBullseye.scale.set(1, 1, 1);
     for (const frame of this.clueVerifiedFrames.values()) frame.visible = false;
+    const introDialogue =
+      unit.mode === 'tunnel'
+        ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and dig to 25%!`
+        : unit.mode === 'sorting'
+          ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and match the glowing bag color to the bins!`
+          : unit.mode === 'sports'
+            ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and shoot the moving bullseye!`
+            : unit.mode === 'targets'
+              ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and strike the orbiting rune orbs!`
+              : `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and power up to 25%!`;
     this.state = {
       screen: 'playing',
       unitId,
@@ -2142,10 +2444,7 @@ export class EscapeWorld3D {
       toastText: `⬅️ Click Photo 1 (${firstClue.wordsLabel})!`,
       toastColor: '#38bdf8',
       dialogueSpeaker: `${lv.emoji} ${unit.unitLabel} · ${lv.lesson}`,
-      dialogueText:
-        unit.mode === 'tunnel'
-          ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and dig to 25%!`
-          : `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and power up to 25%!`,
+      dialogueText: introDialogue,
       dialogueAccent: '#4ade80'
     };
     this.toastTimer = 5.5;
@@ -2204,12 +2503,10 @@ export class EscapeWorld3D {
       this.dirtMound.visible = false;
       this.exitBeamGroup.visible = readyExit;
       this.consoleExitRing.visible = readyExit;
-      this.consoleHitCylinder.visible = true;
       return;
     }
 
     this.consoleExitRing.visible = false;
-    this.consoleHitCylinder.visible = false;
     const hasHole = this.state.rugOpen && pct > 0;
     this.holeMesh.visible = hasHole;
     this.holeRimMesh.visible = this.state.rugOpen;
@@ -2250,6 +2547,69 @@ export class EscapeWorld3D {
     );
   }
 
+  private getCenterPrereqOrExitPrompt(): string | null {
+    const unit = getUnitDef(this.state.unitId);
+    const tools = unit.tools;
+    const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
+    if (this.state.tunnelPercent >= 100) {
+      if (this.state.verifiedClues.length < levelClues.length) {
+        return `🖼️ Check 4 Photos first! (${this.state.verifiedClues.length}/4)`;
+      }
+      if (this.state.hasFlightPass) {
+        return '🚀 [Click] FINAL TEST & FLY!';
+      }
+      return `🔐 Open Safe in Room 2 first!`;
+    }
+    if (this.state.toolLevel === 0) {
+      return `⬅️ Get ${tools[1].name} on Left first!`;
+    }
+    const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+    const chapterClue = levelClues[layer];
+    if (!this.state.verifiedClues.includes(chapterClue.id)) {
+      return `🖼️ Check Photo ${layer + 1} first!`;
+    }
+    const neededTool = layer + 1;
+    if (this.state.toolLevel < neededTool) {
+      return `➡️ Tool Desk: Free ${tools[neededTool].name}!`;
+    }
+    return null;
+  }
+
+  private hasCenterActionPrereqs(): boolean {
+    if (this.state.tunnelPercent >= 100 || this.state.toolLevel === 0) return false;
+    const lv = getUnitLevelDef(this.state.unitId, this.state.levelId);
+    const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
+    const chapterClue = lv.clues[layer];
+    if (!this.state.verifiedClues.includes(chapterClue.id)) return false;
+    return this.state.toolLevel >= layer + 1;
+  }
+
+  private handleCenterExit(): void {
+    const unit = getUnitDef(this.state.unitId);
+    const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+    const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
+    if (this.state.verifiedClues.length < levelClues.length) {
+      this.showToast(
+        `Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4) to unlock the Safe!`,
+        '#fbbf24',
+        4.5
+      );
+      return;
+    }
+    if (!this.state.hasFlightPass) {
+      this.showToast(
+        `100% Ready! Unlock the Wall Safe in ${theme.room2Name} to get your ${unit.passName}!`,
+        '#fbbf24',
+        4.5
+      );
+      return;
+    }
+    this.callbacks.onTriggerWordBoost(
+      'final_escape',
+      `🏆 关底词表默写验收 → ✈️ ${unit.destinationName.toUpperCase()}!`
+    );
+  }
+
   public triggerPrimaryInteract(): void {
     if (this.state.screen !== 'playing') return;
     const target = this.state.interactTarget;
@@ -2266,13 +2626,17 @@ export class EscapeWorld3D {
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
         sfx.playUpgrade();
-        this.showToast(
-          isConsole
-            ? `Got ${tools[1].name}! Now click the ${theme.consoleName || 'Landmark Console'} to repair!`
-            : `Got ${tools[1].name}! Now lift the PANDA RUG & DIG!`,
-          '#fde047',
-          4.6
-        );
+        const nextHint =
+          this.state.mode === 'sorting'
+            ? `Got ${tools[1].name}! Now click the bin matching the glowing eco bag!`
+            : this.state.mode === 'sports'
+              ? `Got ${tools[1].name}! Now aim & shoot the moving bullseye!`
+              : this.state.mode === 'targets'
+                ? `Got ${tools[1].name}! Now strike the floating orbiting rune orbs!`
+                : isConsole
+                  ? `Got ${tools[1].name}! Now click the ${theme.consoleName || 'Landmark Console'} to repair!`
+                  : `Got ${tools[1].name}! Now lift the PANDA RUG & DIG!`;
+        this.showToast(nextHint, '#fde047', 4.6);
       } else {
         this.state.energy = Math.min(this.state.maxEnergy, this.state.energy + 12);
         this.advanceClock(45);
@@ -2319,28 +2683,121 @@ export class EscapeWorld3D {
       return;
     }
 
+    // Unit 1 (targets): Real floating rune orb striking
+    if (target === 'center_exit') {
+      if (this.state.tunnelPercent >= 100) this.handleCenterExit();
+      return;
+    }
+    if (target === 'targets_exit') {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+      } else if (!this.hasCenterActionPrereqs()) {
+        this.performDig();
+      } else {
+        this.showToast('⚡ Aim at the floating runes above!', '#fbbf24', 2.2);
+      }
+      return;
+    }
+    if (target.startsWith('rune_')) {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+        return;
+      }
+      const orbIdx = Number(target.slice(5));
+      const orb = this.targetOrbs[orbIdx];
+      const worldPos = new THREE.Vector3(0, 1.15, -0.15);
+      if (orb) orb.getWorldPosition(worldPos);
+      if (this.performDig(worldPos)) {
+        if (orbIdx >= 0 && orbIdx < this.targetOrbPopTimers.length) {
+          this.targetOrbPopTimers[orbIdx] = 0.34;
+        }
+        sfx.playCoin();
+      }
+      return;
+    }
+
+    // Unit 3 (sorting): Real 3-bin color recycling
+    if (target === 'eco_bag') {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+        return;
+      }
+      if (!this.hasCenterActionPrereqs()) {
+        this.performDig();
+        return;
+      }
+      const targetBin = SORTING_BINS[this.sortingTargetBin];
+      this.showToast(`${targetBin.emoji} Click the ${targetBin.name} Bin below!`, targetBin.bagColor, 2.4);
+      return;
+    }
+    if (target === 'bin_0' || target === 'bin_1' || target === 'bin_2') {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+        return;
+      }
+      if (!this.hasCenterActionPrereqs()) {
+        this.performDig();
+        return;
+      }
+      const binIdx = Number(target.slice(4)) as SortingBinIndex;
+      if (binIdx === this.sortingTargetBin) {
+        const grp = this.sortingBinGroups[binIdx];
+        const worldPos = new THREE.Vector3(SORTING_BINS[binIdx].x, 0.85, -0.15);
+        if (grp) {
+          grp.getWorldPosition(worldPos);
+          worldPos.y += 0.85;
+        }
+        if (this.performDig(worldPos)) {
+          sfx.playCoin();
+          this.spawnDirtBurst(3, 10, worldPos.y, worldPos.x, worldPos.z);
+          const others = ([0, 1, 2] as const).filter((c) => c !== this.sortingTargetBin);
+          const nextBin = others[Math.floor(Math.random() * others.length)];
+          this.setSortingTargetBin(nextBin);
+          this.sortingSuccessTimer = 0.35;
+          this.updateRaycast(document.pointerLockElement !== this.renderer.domElement && this.hasPointerPos);
+        }
+      } else {
+        sfx.playError();
+        this.sortingWrongBinIndex = binIdx;
+        this.sortingWrongTimer = 0.45;
+        this.showToast('❌ Wrong bin! Match the bag color!', '#fb923c', 2.4);
+      }
+      return;
+    }
+
+    // Unit 7 (sports): Real moving-target bullseye shooting
+    if (target === 'sports_bullseye') {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+        return;
+      }
+      const worldPos = new THREE.Vector3(0, 0.96, -0.2);
+      if (this.sportsBullseye) this.sportsBullseye.getWorldPosition(worldPos);
+      if (this.performDig(worldPos)) {
+        sfx.playCoin();
+        this.spawnDirtBurst(3, 12, worldPos.y, worldPos.x, worldPos.z);
+        this.sportsHitFlashTimer = 0.32;
+      }
+      return;
+    }
+    if (target === 'sports_goal') {
+      if (this.state.tunnelPercent >= 100) {
+        this.handleCenterExit();
+        return;
+      }
+      if (!this.hasCenterActionPrereqs()) {
+        this.performDig();
+        return;
+      }
+      this.swingTimer = 0.18;
+      sfx.playError();
+      this.showToast('💨 MISSED! Aim at the moving bullseye!', '#fb923c', 2.2);
+      return;
+    }
+
     if (target === 'tunnel') {
       if (this.state.tunnelPercent >= 100) {
-        if (this.state.verifiedClues.length < levelClues.length) {
-          this.showToast(
-            `Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4) to unlock the Safe!`,
-            '#fbbf24',
-            4.5
-          );
-          return;
-        }
-        if (!this.state.hasFlightPass) {
-          this.showToast(
-            `100% Ready! Unlock the Wall Safe in ${theme.room2Name} to get your ${unit.passName}!`,
-            '#fbbf24',
-            4.5
-          );
-          return;
-        }
-        this.callbacks.onTriggerWordBoost(
-          'final_escape',
-          `🏆 关底词表默写验收 → ✈️ ${unit.destinationName.toUpperCase()}!`
-        );
+        this.handleCenterExit();
         return;
       }
       this.performDig();
@@ -2372,7 +2829,7 @@ export class EscapeWorld3D {
     return Math.min(4, Math.floor(this.state.tunnelPercent / 25) + 1);
   }
 
-  private performDig(): void {
+  private performDig(spawnPos?: THREE.Vector3): boolean {
     const unit = getUnitDef(this.state.unitId);
     const tools = unit.tools;
     const isConsole = this.state.mode !== 'tunnel';
@@ -2387,11 +2844,11 @@ export class EscapeWorld3D {
         '#38bdf8',
         4.6
       );
-      return;
+      return false;
     }
     if (this.state.toolLevel === 0) {
       this.showToast(`🛏️ Look LEFT to grab your ${tools[1].name} first!`, '#fbbf24', 3.8);
-      return;
+      return false;
     }
     const neededTool = layer + 1;
     if (this.state.toolLevel < neededTool) {
@@ -2408,7 +2865,7 @@ export class EscapeWorld3D {
         '#fbbf24',
         5.5
       );
-      return;
+      return false;
     }
 
     if (this.state.toolStowed) {
@@ -2421,7 +2878,7 @@ export class EscapeWorld3D {
       sfx.playError();
       this.showToast('Out of Energy! Quick 1-word check for FREE FULL ENERGY!', '#fb923c', 3.5);
       this.callbacks.onTriggerWordBoost('energy', '⚡ FREE FULL ENERGY!', this.getUnlockedChapter());
-      return;
+      return false;
     }
 
     this.state.energy = Math.max(0, this.state.energy - tool.energyCost);
@@ -2438,7 +2895,13 @@ export class EscapeWorld3D {
     const gain = this.state.tunnelPercent - prevPercent;
 
     sfx.playDig(isConsole ? 3 : layer, this.state.toolLevel, isCrit);
-    this.spawnDirtBurst(isConsole ? 3 : layer, isCrit ? 14 : 8, isConsole ? 1.05 : 0.12);
+    this.spawnDirtBurst(
+      isConsole ? 3 : layer,
+      isCrit ? 14 : 8,
+      spawnPos ? spawnPos.y : isConsole ? 1.05 : 0.12,
+      spawnPos ? spawnPos.x : 0,
+      spawnPos ? spawnPos.z : -0.15
+    );
     this.refreshTunnelVisuals();
 
     // Story Layer Milestones (Chapter 1 -> 2 -> 3 -> 4)
@@ -2513,13 +2976,14 @@ export class EscapeWorld3D {
     }
 
     this.emitState();
+    return true;
   }
 
-  private spawnDirtBurst(layer: number, count: number, spawnY = 0.12): void {
+  private spawnDirtBurst(layer: number, count: number, spawnY = 0.12, spawnX = 0, spawnZ = -0.15): void {
     const mat = this.dirtParticleMats[layer] || this.dirtParticleMats[0];
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.set((Math.random() - 0.5) * 0.5, spawnY, -0.15 + (Math.random() - 0.5) * 0.5);
+      m.position.set(spawnX + (Math.random() - 0.5) * 0.45, spawnY, spawnZ + (Math.random() - 0.5) * 0.45);
       this.scene.add(m);
       this.dirtParticles.push({
         mesh: m,
@@ -2576,10 +3040,12 @@ export class EscapeWorld3D {
         this.safeDoor.rotation.y = -1.6;
         this.refreshTunnelVisuals();
         this.showToast(`✈️ WALL SAFE OPENED! Got ${unit.passName.toUpperCase()}!`, '#4ade80', 5.2);
+        const theme = getSceneTheme(this.state.unitId, this.state.levelId);
+        const targetObj = theme.consoleName || 'Center Device';
         this.showDialogue(
-          `✈️ ${unit.passName} Ready!`,
+          `${unit.emoji} ${unit.passName} Ready!`,
           isConsole
-            ? 'Go back to the glowing Landmark Console in Room 1 to launch your World Flight!'
+            ? `Go back to ${targetObj} in Room 1 to start your Final Test for ${unit.destinationName}!`
             : this.state.tunnelPercent >= 100
               ? 'Tunnel is 100%! Open the Panda Rug [R] & click the green portal to fly to Chengdu!'
               : 'Plane Pass is in your pocket! Now grab your tool & dig to 100%!',
@@ -2687,36 +3153,94 @@ export class EscapeWorld3D {
       const rise = 0.72 + prog * 0.42;
       for (const pil of this.consolePillars) pil.position.y = rise;
     } else if (this.state.mode === 'targets') {
-      const spd = 1.1 + prog * 2.0;
+      this.targetsOrbitAngle += dt * (1.05 + prog * 1.45);
       this.targetOrbs.forEach((orb, i) => {
-        const ang = nowT * spd + (i * Math.PI * 2) / 3;
-        orb.position.x = Math.cos(ang) * 0.48;
-        orb.position.z = Math.sin(ang) * 0.36;
-        orb.position.y = 1.16 + Math.sin(nowT * 2.4 + i * 2.1) * 0.22;
+        const ang = this.targetsOrbitAngle + (i * Math.PI * 2) / 3;
+        orb.position.x = Math.cos(ang) * 0.62;
+        orb.position.z = Math.sin(ang) * 0.44;
+        orb.position.y = 1.18 + Math.sin(this.targetsOrbitAngle * 1.6 + i * 2.1) * 0.24;
         orb.rotation.y += dt * 2.2;
         orb.rotation.x += dt * 1.4;
+        const mat = orb.material as THREE.MeshStandardMaterial;
+        if (this.targetOrbPopTimers[i] > 0) {
+          this.targetOrbPopTimers[i] = Math.max(0, this.targetOrbPopTimers[i] - dt);
+          const p = Math.sin((this.targetOrbPopTimers[i] / 0.34) * Math.PI);
+          const s = 1 + p * 0.48;
+          orb.scale.set(s, s, s);
+          mat.emissiveIntensity = 0.55 + p * 1.65;
+        } else {
+          orb.scale.set(1, 1, 1);
+          mat.emissiveIntensity = 0.55;
+        }
       });
     } else if (this.state.mode === 'lanterns') {
       if (this.solarWheel) this.solarWheel.rotation.y += dt * (0.45 + prog * 1.4);
       this.skyLanterns.forEach((lg, i) => {
         const active = this.state.tunnelPercent >= (i + 1) * 25;
-        const targetY = active ? 2.15 + Math.sin(nowT * 1.4 + i) * 0.14 : 1.0 + prog * 0.55 + Math.sin(nowT * 1.8 + i) * 0.06;
+        const targetY = active ? 1.82 + Math.sin(nowT * 1.4 + i) * 0.1 : 1.0 + prog * 0.45 + Math.sin(nowT * 1.8 + i) * 0.06;
         lg.position.y += (targetY - lg.position.y) * Math.min(1, dt * 3.0);
         lg.rotation.y = Math.sin(nowT + i) * 0.3;
       });
     } else if (this.state.mode === 'sorting') {
+      if (this.sortingSuccessTimer > 0) {
+        this.sortingSuccessTimer = Math.max(0, this.sortingSuccessTimer - dt);
+      }
       if (this.ecoBagMesh) {
-        const binX = [-0.44, 0, 0.44][Math.floor(nowT * 0.8) % 3];
-        this.ecoBagMesh.position.x += (binX - this.ecoBagMesh.position.x) * Math.min(1, dt * 5);
-        this.ecoBagMesh.position.y = 1.18 + Math.abs(Math.sin(nowT * 3.4)) * 0.26;
-        this.ecoBagMesh.rotation.y += dt * 2.4;
+        const pop = this.sortingSuccessTimer > 0 ? Math.sin((this.sortingSuccessTimer / 0.35) * Math.PI) * 0.35 : 0;
+        const bagY = 1.28 + Math.sin(nowT * 3.0) * 0.1 + pop * 0.22;
+        this.ecoBagMesh.position.set(0, bagY, 0);
+        this.ecoBagMesh.scale.setScalar(1 + pop);
+        this.ecoBagMesh.rotation.y += dt * 2.2;
+        if (this.ecoBagRing) {
+          this.ecoBagRing.position.set(0, bagY, 0);
+          this.ecoBagRing.rotation.x = Math.PI / 2 + Math.sin(nowT * 2.2) * 0.25;
+          this.ecoBagRing.rotation.y += dt * 1.8;
+          this.ecoBagRing.scale.setScalar(1 + pop * 0.8);
+        }
+      }
+      if (this.sortingWrongTimer > 0 && this.sortingWrongBinIndex >= 0) {
+        this.sortingWrongTimer = Math.max(0, this.sortingWrongTimer - dt);
+        const idx = this.sortingWrongBinIndex;
+        const grp = this.sortingBinGroups[idx];
+        const mat = this.sortingBinBodyMats[idx];
+        const baseDef = SORTING_BINS[idx];
+        if (grp && mat && baseDef) {
+          if (this.sortingWrongTimer > 0) {
+            grp.position.x = baseDef.x + Math.sin(this.sortingWrongTimer * 56) * 0.06;
+            const flash = Math.sin(this.sortingWrongTimer * 28) > 0;
+            mat.emissive.set(flash ? '#ffffff' : '#ef4444');
+            mat.emissiveIntensity = 0.85;
+          } else {
+            grp.position.x = baseDef.x;
+            mat.emissive.set(baseDef.emissive);
+            mat.emissiveIntensity = 0.18;
+            this.sortingWrongBinIndex = -1;
+          }
+        }
       }
       if (this.ecoBarFill) {
         this.ecoBarFill.scale.x = Math.max(0.08, prog);
       }
     } else if (this.state.mode === 'sports') {
       if (this.sportsBullseye) {
-        this.sportsBullseye.position.x = Math.sin(nowT * (1.5 + prog * 1.2)) * 0.42;
+        this.sportsMovePhase += dt * (1.35 + prog * 0.95);
+        this.sportsBullseye.position.x = Math.sin(this.sportsMovePhase) * 0.62;
+        this.sportsBullseye.position.y = 0.88 + Math.cos(this.sportsMovePhase * 0.82) * 0.16;
+        if (this.sportsHitFlashTimer > 0) {
+          this.sportsHitFlashTimer = Math.max(0, this.sportsHitFlashTimer - dt);
+          const p = Math.sin((this.sportsHitFlashTimer / 0.32) * Math.PI);
+          this.sportsBullseye.scale.setScalar(1 + p * 0.42);
+          if (this.sportsBullseyeOuterMat) {
+            this.sportsBullseyeOuterMat.emissive.set(p > 0.25 ? '#fde047' : '#dc2626');
+            this.sportsBullseyeOuterMat.emissiveIntensity = 0.55 + p * 1.4;
+          }
+        } else {
+          this.sportsBullseye.scale.setScalar(1);
+          if (this.sportsBullseyeOuterMat) {
+            this.sportsBullseyeOuterMat.emissive.set('#dc2626');
+            this.sportsBullseyeOuterMat.emissiveIntensity = 0.55;
+          }
+        }
       }
       this.olympicRings.forEach((r, idx) => {
         const mat = r.material as THREE.MeshStandardMaterial;
@@ -2724,13 +3248,13 @@ export class EscapeWorld3D {
         mat.emissiveIntensity = lit ? 0.95 : 0.12;
       });
     } else if (this.state.mode === 'crystals') {
-      const orbitSpd = 0.5 + prog * 1.6;
+      this.crystalsOrbitAngle += dt * (0.55 + prog * 1.45);
       this.crystalTowers.forEach((tower, idx) => {
-        const ang = nowT * orbitSpd + (idx * Math.PI * 2) / 3;
+        const ang = this.crystalsOrbitAngle + (idx * Math.PI * 2) / 3;
         const lit = this.state.tunnelPercent >= (idx + 1) * 25;
         tower.position.x = Math.cos(ang) * 0.54;
         tower.position.z = Math.sin(ang) * 0.54;
-        tower.position.y = (lit ? 1.38 : 0.92) + Math.sin(nowT * 2.2 + idx * 2) * 0.12;
+        tower.position.y = (lit ? 1.38 : 0.92) + Math.sin(this.crystalsOrbitAngle * 1.8 + idx * 2) * 0.12;
         tower.rotation.y += dt * (lit ? 2.4 : 0.9);
         const mat = tower.material as THREE.MeshStandardMaterial;
         mat.emissiveIntensity = lit ? 1.05 : 0.22;
@@ -2910,9 +3434,12 @@ export class EscapeWorld3D {
       this.state.guardStatus = 'watching';
       this.state.guardDistance = 0;
 
-      const inRoomA = this.playerPos.z < 3.1;
+      // P2-4: Guard outside Room 1's front bars cannot unfairly bust a kid hiding in Room 2 (z > 2.2) for an open rug!
+      const inRoom1 = this.playerPos.z <= 2.2;
+      const visibleToGuard = this.playerPos.z < 3.1;
+      const toolExposed = this.state.toolLevel > 0 && !this.state.toolStowed;
       const rugExposed = this.state.mode === 'tunnel' && this.state.rugOpen;
-      const caught = rugExposed || (inRoomA && this.state.toolLevel > 0 && !this.state.toolStowed);
+      const caught = (inRoom1 && rugExposed) || (visibleToGuard && toolExposed);
       if (caught && this.guardGraceTimer <= 0 && this.guardBustedCooldown <= 0) {
         this.state.guardStatus = 'alert';
         this.guardBustedCooldown = 5;
@@ -2984,7 +3511,19 @@ export class EscapeWorld3D {
     }
   }
 
+  private isObjectVisibleInScene(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
   private pickInteractableFromNdc(ndc: THREE.Vector2): { id: string; prompt: string } | null {
+    if (this.consoleRoot.visible) {
+      this.consoleRoot.updateMatrixWorld(true);
+    }
     this.raycaster.setFromCamera(ndc, this.camera);
     this.raycaster.far = 4.8;
 
@@ -2999,7 +3538,7 @@ export class EscapeWorld3D {
       const prompt = item.getPrompt();
       if (!prompt) continue;
 
-      const visibleTargets = item.hitMeshes.filter((m) => m.visible);
+      const visibleTargets = item.hitMeshes.filter((m) => this.isObjectVisibleInScene(m));
       if (visibleTargets.length === 0) continue;
 
       const hits = this.raycaster.intersectObjects(visibleTargets, false);
@@ -3008,7 +3547,12 @@ export class EscapeWorld3D {
       const hitDist = hits[0].distance;
       if (hitDist > nearestOccluderDist + 0.08) continue;
 
-      const score = item.id === 'tunnel' && this.state.rugOpen ? hitDist - 0.55 : hitDist;
+      let score = hitDist;
+      if (item.id === 'tunnel' && this.state.rugOpen) {
+        score = hitDist - 0.35;
+      } else if (item.id === 'sports_bullseye') {
+        score = hitDist - 0.45;
+      }
       if (score < bestScore) {
         bestScore = score;
         bestId = item.id;
@@ -3019,39 +3563,25 @@ export class EscapeWorld3D {
     return bestId && bestPrompt ? { id: bestId, prompt: bestPrompt } : null;
   }
 
-  private updateRaycast(): void {
+  private applyRaycastResult(picked: { id: string; prompt: string } | null, isLocked: boolean): void {
     for (const item of this.interactables) {
       item.outline.visible = false;
     }
-
-    const isLocked = document.pointerLockElement === this.renderer.domElement;
-    // In normal cursor mode, check directly under the mouse pointer first, then fall back to center crosshair!
-    let picked: { id: string; prompt: string } | null = null;
-    if (!isLocked && this.hasPointerPos) {
-      picked = this.pickInteractableFromNdc(this.pointerNdc);
-    }
-    if (!picked) {
-      picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
-    }
-
-    // Proximity convenience: if standing right next to the open tunnel / center activity!
-    if (!picked && (this.state.mode !== 'tunnel' || this.state.rugOpen)) {
-      const distToHole = Math.hypot(this.playerPos.x - 0, this.playerPos.z - -0.15);
-      if (distToHole < 1.95) {
-        const tunnelItem = this.interactables.find((i) => i.id === 'tunnel');
-        const prompt = tunnelItem?.getPrompt();
-        if (tunnelItem && prompt) {
-          picked = { id: 'tunnel', prompt };
-        }
-      }
-    }
+    this.holeOutline.visible = false;
+    this.consoleOutline.visible = false;
+    this.lanternsOutline.visible = false;
+    this.crystalsOutline.visible = false;
+    this.portalOutline.visible = false;
 
     const bestId = picked?.id ?? null;
     const bestPrompt = picked?.prompt ?? null;
 
     if (bestId) {
       const found = this.interactables.find((i) => i.id === bestId);
-      if (found) found.outline.visible = true;
+      if (found) {
+        const outline = found.getOutline ? found.getOutline() : found.outline;
+        outline.visible = true;
+      }
     }
 
     this.renderer.domElement.style.cursor = isLocked
@@ -3067,6 +3597,27 @@ export class EscapeWorld3D {
       this.state.interactPrompt = bestPrompt;
       this.emitState();
     }
+  }
+
+  private updateRaycastCenterOnly(): void {
+    const isLocked = document.pointerLockElement === this.renderer.domElement;
+    const picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
+    this.applyRaycastResult(picked, isLocked);
+  }
+
+  private updateRaycast(pointerOnly = false): void {
+    const isLocked = document.pointerLockElement === this.renderer.domElement;
+    // Strict real-3D raycast: pointer click/hover checks ONLY under cursor; FPS/keyboard/phone checks center crosshair.
+    // Never fall back to center crosshair on a mouse click or blind proximity!
+    let picked: { id: string; prompt: string } | null = null;
+    if (isLocked) {
+      picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
+    } else if (pointerOnly || this.hasPointerPos) {
+      picked = this.pickInteractableFromNdc(this.pointerNdc);
+    } else {
+      picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
+    }
+    this.applyRaycastResult(picked, isLocked);
   }
 
   private updateGoalBeacon(): void {

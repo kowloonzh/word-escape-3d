@@ -100,9 +100,9 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         imageUrl: '/art/scene-panda.jpg',
         wordIds: ['amazing', 'hometown'],
         wordsLabel: 'amazing · hometown',
-        sentence: 'Chengdu is a famous hometown of amazing pandas.',
-        sentenceZh: '复习 Unit 5：amazing（惊艳的）、hometown（家乡）！',
-        sentenceAudioUrl: '/audio/l15_2.mp3',
+        sentence: 'What an amazing hometown for pandas!',
+        sentenceZh: '多么棒的熊猫家乡啊！',
+        sentenceAudioUrl: '/audio/l15_4.mp3',
         accentColor: '#4ade80',
         tip: 'Unit 5 核心词：amazing = 惊艳的，hometown = 家乡！'
       },
@@ -112,13 +112,13 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         unlockAtPercent: 25,
         lesson: 'Unit 5 Travel',
         imageUrl: '/art/scene-plan.jpg',
-        wordIds: ['convenient', 'history'],
-        wordsLabel: 'convenient · history',
-        sentence: 'Sure, it takes only one hour and is very convenient.',
-        sentenceZh: '复习 Unit 5 难词：convenient（方便的）、history（历史）！',
-        sentenceAudioUrl: '/audio/l16_3.mp3',
+        wordIds: ['train', 'convenient'],
+        wordsLabel: 'train · convenient',
+        sentence: 'The high-speed train is very convenient.',
+        sentenceZh: '高铁非常方便。',
+        sentenceAudioUrl: '/audio/l16_4.mp3',
         accentColor: '#38bdf8',
-        tip: 'convenient (con·ve·ni·ent) & history (his·to·ry)！'
+        tip: 'train（火车）& convenient (con·ve·ni·ent = 方便的)！'
       },
       {
         id: 'clue_l17',
@@ -126,13 +126,13 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         unlockAtPercent: 50,
         lesson: 'Unit 6 World',
         imageUrl: '/art/u6-worldmap.jpg',
-        wordIds: ['u6_capital', 'u6_europe'],
-        wordsLabel: 'capital · Europe',
-        sentence: 'The UK is a famous island country in Europe.',
-        sentenceZh: '复习 Unit 6：capital（首都）、Europe（欧洲）！',
+        wordIds: ['u6_uk', 'u6_europe'],
+        wordsLabel: 'UK · Europe',
+        sentence: 'Canada is in North America and the UK is in Europe.',
+        sentenceZh: '加拿大在北美洲，英国在欧洲。',
         sentenceAudioUrl: '/audio/u6_l19_3.mp3',
         accentColor: '#fbbf24',
-        tip: 'capital (ca·pi·tal) & Europe（Eu·rope，首字母大写）！'
+        tip: 'UK（英国）& Europe（Eu·rope，首字母大写）！'
       },
       {
         id: 'clue_l18',
@@ -143,7 +143,7 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         wordIds: ['u7_popular', 'u7_badminton'],
         wordsLabel: 'popular · badminton',
         sentence: 'Badminton is a very popular sport in China.',
-        sentenceZh: '复习 Unit 7：popular（受欢迎的）、badminton（羽毛球）！',
+        sentenceZh: '羽毛球在中国是一项非常受欢迎的运动。',
         sentenceAudioUrl: '/audio/u7_l23_1.mp3',
         accentColor: '#f472b6',
         tip: '关底默写会优先抽查 Unit 5–7 的错词本和薄弱词！'
@@ -201,13 +201,13 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         unlockAtPercent: 0,
         lesson: 'Gems 1 & 2 (U1–2)',
         imageUrl: '/art/u1-journey.jpg',
-        wordIds: ['u1_calligraphy', 'u2_usually'],
-        wordsLabel: 'calligraphy · usually',
-        sentence: 'We usually eat moon cakes in the middle of autumn.',
-        sentenceZh: '点亮第 1、2 颗单元宝石：calligraphy & usually！',
-        sentenceAudioUrl: '/audio/u2_l5_2.mp3',
+        wordIds: ['u2_usually', 'u2_middle'],
+        wordsLabel: 'usually · middle',
+        sentence: 'We usually watch the bright moon in the middle of autumn.',
+        sentenceZh: '我们通常在仲秋赏明月。',
+        sentenceAudioUrl: '/audio/u2_l5_3.mp3',
         accentColor: '#4ade80',
-        tip: '点亮 Unit 1 & Unit 2 星门宝石！'
+        tip: '点亮 Unit 1 & Unit 2 星门宝石：usually（通常）& middle（中间）！'
       },
       {
         id: 'clue_l16',
@@ -215,13 +215,13 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         unlockAtPercent: 25,
         lesson: 'Gems 3 & 4 (U3–5)',
         imageUrl: '/art/u3-labour.jpg',
-        wordIds: ['u3_recyclable', 'convenient'],
-        wordsLabel: 'recyclable · convenient',
+        wordIds: ['u3_recyclable', 'u3_harmful'],
+        wordsLabel: 'recyclable · harmful',
         sentence: 'A helpful kid sorts recyclable and harmful waste.',
-        sentenceZh: '点亮第 3、4 颗单元宝石：recyclable & convenient！',
+        sentenceZh: '乐于助人的孩子会把可回收和有害垃圾分开。',
         sentenceAudioUrl: '/audio/u3_l12_1.mp3',
         accentColor: '#38bdf8',
-        tip: '点亮 Unit 3 & Unit 5 星门宝石！'
+        tip: '点亮 Unit 3 & Unit 5 星门宝石：recyclable & harmful！'
       },
       {
         id: 'clue_l17',
@@ -229,13 +229,13 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         unlockAtPercent: 50,
         lesson: 'Gem 5 (Unit 6)',
         imageUrl: '/art/u6-un.jpg',
-        wordIds: ['u6_north_america', 'u6_washington_dc'],
-        wordsLabel: 'North America · Washington, D. C.',
+        wordIds: ['u6_washington_dc', 'u6_capital'],
+        wordsLabel: 'Washington, D. C. · capital',
         sentence: 'Washington, D. C. is the capital city of the USA.',
-        sentenceZh: '点亮第 5 颗世界宝石：North America & Washington, D. C.！',
+        sentenceZh: '华盛顿特区是美国的首都。',
         sentenceAudioUrl: '/audio/u6_l22_3.mp3',
         accentColor: '#fbbf24',
-        tip: '注意拼写 America 和 Washington（前后缀已自动锁定）！'
+        tip: '注意拼写 Washington（后缀已自动锁定）与 capital（首都）！'
       },
       {
         id: 'clue_l18',
@@ -246,7 +246,7 @@ export const UNIT8_LEVELS: EscapeLevelDef[] = [
         wordIds: ['u7_olympics', 'u7_exciting'],
         wordsLabel: 'Olympics · exciting',
         sentence: 'Winning a gold medal at the Olympics is exciting!',
-        sentenceZh: '点亮第 6 颗奥运宝石：Olympics & exciting！',
+        sentenceZh: '在奥运会上赢得金牌真是太激动人心了！',
         sentenceAudioUrl: '/audio/u7_l26_1.mp3',
         accentColor: '#f472b6',
         tip: '六颗宝石齐聚！迎接全册终极默写验收！'

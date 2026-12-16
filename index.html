@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>WORD ESCAPE 3D · 小学英语 3D 单词密室大冒险</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'%3E%F0%9F%90%BC%3C/text%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -107,8 +112,11 @@
       <!-- TITLE SCREEN (Clean PC / Mac Single-Screen Comic Cover) -->
       <div class="overlay title-overlay" id="screen-title">
         <div class="cover-bg"></div>
-        <!-- Subtle optional remote-pad toggle tucked in top-right corner -->
-        <button class="title-qr-toggle" id="btn-title-qr" title="Optional Phone Pad">📱 <span id="title-qr-count">0</span></button>
+        <!-- Subtle top-right utility bar: Mute + Optional Phone Pad -->
+        <div class="title-top-actions">
+          <button class="title-qr-toggle" id="btn-title-mute" title="Sound">🔊</button>
+          <button class="title-qr-toggle" id="btn-title-qr" title="Optional Phone Pad">📱 <span id="title-qr-count">0</span></button>
+        </div>
         <div class="title-qr-card title-qr-popover hidden" id="title-qr-popover">
           <div class="qr-card-head">
             <span>📱 OPTIONAL PHONE PAD</span>
@@ -276,7 +284,7 @@
           <h2 id="busted-title">STOP! THE GUARD ROBOT SAW YOU!</h2>
           <p id="busted-desc">🤖 Guard: “Pass 1 English word check to slip past and keep going! Remember to hide your tool with <code>H</code>!”</p>
           <div class="busted-btns">
-            <button class="btn-comic-primary" id="btn-busted-word">⚡ PASS 1 WORD CHECK (2 STEPS) → CONTINUE FREE!</button>
+            <button class="btn-comic-primary" id="btn-busted-word">⚡ PASS 1 WORD CHECK → CONTINUE FREE!</button>
           </div>
         </div>
       </div>
@@ -346,7 +354,7 @@
           <div class="victory-banner">
             <img src="/art/scene-panda.jpg" alt="Victory Scene" class="victory-img" id="victory-img" />
             <div class="victory-overlay-text">
-              <span class="badge gold" id="victory-level-badge">✈️ LEVEL 1 COMPLETE!</span>
+              <span class="badge gold" id="victory-level-badge">🏆 LEVEL 1 COMPLETE!</span>
               <h2 id="victory-title">WELCOME TO CHENGDU! 🐼</h2>
               <p id="victory-subtitle">“What a nice travel plan! We will see the pandas in Chengdu!”</p>
             </div>
@@ -365,7 +373,7 @@
 
           <div class="victory-report-grid" id="victory-report-grid"></div>
 
-          <div class="title-btns" style="justify-content:center; margin-top:14px;">
+          <div class="title-btns victory-actions">
             <button class="btn-comic-primary" id="btn-victory-again">🔄 PLAY DAY 2 ESCAPE</button>
             <button class="btn-comic-secondary" id="btn-victory-home">🏠 HOME</button>
           </div>

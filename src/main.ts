@@ -147,12 +147,14 @@ const wbTitle = document.getElementById('wb-title')!;
 const wbUnitTabs = document.getElementById('wb-unit-tabs')!;
 const wbTabs = document.getElementById('wb-tabs')!;
 const wbMistakesBar = document.getElementById('wb-mistakes-bar')!;
-const btnVictoryAgain = document.getElementById('btn-victory-again')!;
+const btnVictoryAgain = document.getElementById('btn-victory-again') as HTMLButtonElement;
 const victoryDictationBar = document.getElementById('victory-dictation-bar')!;
 const victoryImg = document.getElementById('victory-img') as HTMLImageElement;
 const victoryTitle = document.getElementById('victory-title')!;
 const victoryLevelBadge = document.getElementById('victory-level-badge')!;
 const victorySubtitle = document.getElementById('victory-subtitle')!;
+const victoryModalEl = screenVictory.querySelector<HTMLElement>('.victory-modal');
+const victoryReportGrid = document.getElementById('victory-report-grid')!;
 
 const savedUnitRaw = localStorage.getItem('escape_chengdu_unit');
 let selectedUnitId: UnitId = isValidUnitId(savedUnitRaw) ? savedUnitRaw : 'g5a_u5';
@@ -167,8 +169,12 @@ let world: EscapeWorld3D | null = null;
 let bustedPending = false;
 let activeClue: WallClueDef | null = null;
 let clueOpenedAt = 0;
+let wordModalOpenedAt = 0;
+let imeHintUntil = 0;
 let lastOptionsKey = '';
 let eyeTimer: number | null = null;
+let eyeLockLeft = 0;
+let victoryNextLabel = '🔄 PLAY AGAIN';
 let flightTimers: number[] = [];
 let flightProgressInterval: number | null = null;
 let lastRoomInfo: RoomInfoMsg | null = null;
@@ -232,13 +238,20 @@ function hideAllModals(): void {
   activeClue = null;
 }
 
+function resetVictoryScroll(): void {
+  screenVictory.scrollTop = 0;
+  if (victoryModalEl) victoryModalEl.scrollTop = 0;
+  victoryReportGrid.scrollTop = 0;
+}
+
 function finishFlightToVictory(): void {
   clearFlightTimers();
   screenFlight.classList.add('hidden');
   bustedPending = false;
   sfx.playVictory();
-  renderVictory();
+  renderVictory(true);
   screenVictory.classList.remove('hidden');
+  resetVictoryScroll();
   const curUnitId = world?.state.unitId || selectedUnitId;
   const curLvId = world?.state.levelId || selectedLevelId;
   const lv = getUnitLevelDef(curUnitId, curLvId);
@@ -301,6 +314,8 @@ function clearEyeTimer(): void {
     window.clearInterval(eyeTimer);
     eyeTimer = null;
   }
+  eyeLockLeft = 0;
+  btnVictoryAgain.disabled = false;
 }
 
 function openWordBoost(rewardType: BoostRewardType, label: string, maxChapter?: number): void {
@@ -389,7 +404,7 @@ function closeWordBoostModal(fromHostGesture = false): void {
   screenWordBoost.classList.add('hidden');
   if (!world) return;
   if (flushedReward) {
-    if (fromHostGesture && world.state.screen === 'playing') {
+    if (world.state.screen === 'playing') {
       world.restorePointerLockIfNeeded();
     }
     syncHudToPhones();
@@ -491,6 +506,9 @@ const wordEngine = new ProgressiveWordEngine(
     screenClue.classList.add('hidden');
     if (world) {
       world.applyWordReward(rewardType, wordEn, clueId);
+      if (world.state.screen === 'playing') {
+        world.restorePointerLockIfNeeded();
+      }
     }
     refreshMasteryUI();
     syncHudToPhones([40, 40, 90]);
@@ -670,9 +688,14 @@ function renderHud(st: EscapeState): void {
   const curLayer = Math.min(3, Math.floor(st.tunnelPercent / 25));
   const curClue = levelClues[curLayer];
   const curClueDone = st.verifiedClues.includes(curClue.id);
+  const isActionTarget =
+    st.interactTarget === 'tunnel' ||
+    Boolean(st.interactTarget?.startsWith('rune_')) ||
+    Boolean(st.interactTarget?.startsWith('bin_')) ||
+    st.interactTarget === 'sports_bullseye';
   const showCrit =
     st.screen === 'playing' &&
-    st.interactTarget === 'tunnel' &&
+    isActionTarget &&
     st.tunnelPercent < 100 &&
     curClueDone &&
     st.toolLevel >= curLayer + 1;
@@ -718,7 +741,7 @@ function renderHud(st: EscapeState): void {
     goalNow.textContent =
       curLayer >= 2
         ? `⬆️ Back Door Open! Photo ${curClue.chapter}`
-        : `⬅️ Go to BLUE Photo ${curClue.chapter}!`;
+        : `⬅️ Follow Arrow → Photo ${curClue.chapter}!`;
   } else if (st.toolLevel === 0) {
     goalNow.textContent = `⬅️ Left Bed: Get ${tools[1].name}!`;
   } else if (needUpgrade) {
@@ -752,9 +775,14 @@ function renderWordModal(p: WordChallengePayload | null): void {
   if (!p) {
     screenWordBoost.classList.add('hidden');
     lastOptionsKey = '';
+    imeHintUntil = 0;
     return;
   }
+  const wasHidden = screenWordBoost.classList.contains('hidden');
   screenWordBoost.classList.remove('hidden');
+  if (wasHidden) {
+    wordModalOpenedAt = performance.now();
+  }
   wordModal.classList.toggle('error', Boolean(p.errorFlash));
   wordModal.classList.toggle('solved', Boolean(p.solved));
 
@@ -877,14 +905,20 @@ function renderWordModal(p: WordChallengePayload | null): void {
     }
   }
 
-  wmMicRow.classList.toggle('hidden', !p.canSpeakMic);
-  if (p.canSpeakMic) {
+  const allowMic = Boolean(p.canSpeakMic) && !p.dictationMode;
+  wmMicRow.classList.toggle('hidden', !allowMic);
+  btnWmMic.classList.toggle('hidden', !allowMic);
+  if (allowMic) {
     btnWmMic.classList.toggle('listening', Boolean(p.micListening));
     btnWmMic.textContent = p.micListening ? '🎙️ LISTENING... SPEAK NOW!' : `🎙️ SPEAK "${p.en.toUpperCase()}"`;
     wmMicStatus.textContent = p.micTranscript || 'Say the word clearly, or spell it below!';
+  } else {
+    btnWmMic.classList.remove('listening');
+    btnWmMic.textContent = '🎙️ SPEAK';
   }
 
-  wmHint.textContent = p.hintText || '';
+  const imeNotice = performance.now() < imeHintUntil ? '💡 中文输入法已兼容，建议切英文键盘' : '';
+  wmHint.textContent = p.hintText ? (imeNotice ? `${p.hintText} · ${imeNotice}` : p.hintText) : imeNotice;
   wmFootTip.textContent = isSpell
     ? 'Type A-Z on your keyboard or click the letter buttons!'
     : 'Click an option or press 1-6 on your keyboard!';
@@ -1073,7 +1107,7 @@ function renderWordBook(): void {
   }
 }
 
-function renderVictory(): void {
+function renderVictory(restartEyeCare = false): void {
   const curUnitId = world?.state.unitId || selectedUnitId;
   const curLvId = world?.state.levelId || selectedLevelId;
   const unit = getUnitDef(curUnitId);
@@ -1081,7 +1115,7 @@ function renderVictory(): void {
 
   victoryImg.src = lv.flight.victoryImageUrl;
   victoryTitle.textContent = lv.flight.victoryTitle;
-  victoryLevelBadge.textContent = `✈️ ${unit.unitLabel.toUpperCase()} · LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
+  victoryLevelBadge.textContent = `${unit.emoji} ${unit.unitLabel.toUpperCase()} · LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
   victorySubtitle.textContent = `“${lv.finalSentence.fullSentence}” (${lv.finalSentence.zh})`;
 
   const curLvIdx = unit.levels.findIndex((l) => l.id === curLvId);
@@ -1089,30 +1123,41 @@ function renderVictory(): void {
   const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnitId);
   const nextUnit = !nextLv && unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length ? ALL_UNITS[unitIdx + 1] : null;
   if (nextLv) {
-    btnVictoryAgain.textContent = `▶ NEXT LEVEL ${nextLv.id} · ${nextLv.lesson.toUpperCase()} →`;
+    victoryNextLabel = `▶ NEXT LEVEL ${nextLv.id} · ${nextLv.lesson.toUpperCase()} →`;
   } else if (nextUnit) {
-    btnVictoryAgain.textContent = `▶ NEXT UNIT: ${nextUnit.unitLabel.toUpperCase()} · ${nextUnit.titleEn.toUpperCase()} →`;
+    victoryNextLabel = `▶ NEXT UNIT: ${nextUnit.unitLabel.toUpperCase()} · ${nextUnit.titleEn.toUpperCase()} →`;
   } else {
-    btnVictoryAgain.textContent = `🔄 REPLAY ${lv.lesson.toUpperCase()}`;
+    victoryNextLabel = `🔄 REPLAY ${lv.lesson.toUpperCase()}`;
   }
 
   // Final Level Dictation Scorecard + One-Click Mistake Re-Test!
   const summary = wordEngine.getLastExamSummary();
+  const hasLevelSummary = Boolean(summary && summary.unitId === curUnitId && summary.levelId === curLvId);
   const levelMissedWords = lv.words.filter((w) => wordEngine.getProgress(w.id).needsDictation);
+  const origMissedIds = hasLevelSummary && summary ? summary.missedIds : [];
+  const clearedRetestCount = origMissedIds.filter((id) => !wordEngine.getProgress(id).needsDictation).length;
   const missedIds =
-    summary && summary.unitId === curUnitId && summary.levelId === curLvId && summary.missedIds.length > 0
+    hasLevelSummary && summary && summary.missedIds.length > 0
       ? summary.missedIds.filter((id) => wordEngine.getProgress(id).needsDictation)
       : levelMissedWords.map((w) => w.id);
 
   victoryDictationBar.classList.remove('hidden');
-  if (summary && summary.unitId === curUnitId && summary.levelId === curLvId) {
+  if (hasLevelSummary && summary) {
     const passed = summary.firstTryPassedIds.length;
     const total = summary.total;
+    const clearedBadge =
+      clearedRetestCount > 0 ? `<span class="retest-cleared-note">✅ 已复默清零 ${clearedRetestCount} 词</span>` : '';
     if (missedIds.length === 0) {
       victoryDictationBar.className = 'dictation-summary-bar perfect';
-      victoryDictationBar.innerHTML = `
-        <div><strong>🏆 关底默写全对！</strong> 一次独立默写通过 <strong>${passed} / ${total}</strong> 词！太厉害啦！</div>
-      `;
+      if (clearedRetestCount > 0) {
+        victoryDictationBar.innerHTML = `
+          <div><strong>📊 关底默写验收：</strong> 首次一次通过 <strong>${passed} / ${total}</strong> 词 ${clearedBadge}</div>
+        `;
+      } else {
+        victoryDictationBar.innerHTML = `
+          <div><strong>🏆 关底默写全对！</strong> 一次独立默写通过 <strong>${passed} / ${total}</strong> 词！太厉害啦！</div>
+        `;
+      }
     } else {
       const missedLabels = missedIds
         .map((id) => findWordById(id)?.en)
@@ -1121,7 +1166,7 @@ function renderVictory(): void {
       victoryDictationBar.className = 'dictation-summary-bar has-missed';
       victoryDictationBar.innerHTML = `
         <div>
-          <strong>📊 关底默写验收：一次通过 ${passed} / ${total} 词</strong>
+          <strong>📊 关底默写验收：一次通过 ${passed} / ${total} 词</strong>${clearedBadge}
           <div class="dictation-missed-list">📕 未掌握（已自动记入错词本）：${missedLabels}</div>
         </div>
         <button class="btn-comic-primary small" id="btn-retest-missed">🔁 立刻复默这 ${missedIds.length} 词</button>
@@ -1143,17 +1188,27 @@ function renderVictory(): void {
     victoryDictationBar.classList.add('hidden');
   }
 
-  const grid = document.getElementById('victory-report-grid')!;
-  grid.innerHTML = '';
-  for (const w of lv.words) {
+  victoryReportGrid.innerHTML = '';
+  // Put missed / needs-dictation words at the top so kids see them immediately without scrolling!
+  const sortedVictoryWords = [...lv.words].sort((a, b) => {
+    const pa = wordEngine.getProgress(a.id);
+    const pb = wordEngine.getProgress(b.id);
+    const rankA = pa.needsDictation ? 0 : origMissedIds.includes(a.id) ? 1 : 2;
+    const rankB = pb.needsDictation ? 0 : origMissedIds.includes(b.id) ? 1 : 2;
+    return rankA - rankB;
+  });
+  for (const w of sortedVictoryWords) {
     const p = wordEngine.getProgress(w.id);
+    const wasOriginallyMissed = origMissedIds.includes(w.id);
     const status = p.needsDictation
       ? '📕 待默写（已入错词本）'
-      : p.dictationPasses && p.dictationPasses > 0
-        ? '✅ 一次默过'
-        : p.masteredCount > 0
-          ? '🏆 MASTERED'
-          : `⭐ Lv.${p.stage}/4`;
+      : wasOriginallyMissed
+        ? '✅ 已复默清零'
+        : p.dictationPasses && p.dictationPasses > 0
+          ? '✅ 一次默过'
+          : p.masteredCount > 0
+            ? '🏆 MASTERED'
+            : `⭐ Lv.${p.stage}/4`;
     const btn = document.createElement('button');
     btn.className = p.needsDictation ? 'wb-card needs-practice' : 'wb-card';
     btn.innerHTML = `
@@ -1165,25 +1220,47 @@ function renderVictory(): void {
       </div>
     `;
     btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.88));
-    grid.appendChild(btn);
+    victoryReportGrid.appendChild(btn);
   }
 
-  clearEyeTimer();
-  let left = 20;
-  const elTimer = document.getElementById('eyecare-timer')!;
-  const elMsg = document.getElementById('eyecare-msg')!;
-  elTimer.textContent = `${left}s`;
-  elMsg.textContent = 'Great escape! Look far out the window for 20 seconds to rest your eyes!';
-  eyeTimer = window.setInterval(() => {
-    left -= 1;
-    if (left <= 0) {
-      elTimer.textContent = '✓ DONE';
-      elMsg.textContent = 'Eyes rested! Great adventure and English study today!';
-      clearEyeTimer();
-    } else {
-      elTimer.textContent = `${left}s`;
-    }
-  }, 1000);
+  if (restartEyeCare) {
+    clearEyeTimer();
+    let left = 20;
+    eyeLockLeft = 5;
+    btnVictoryAgain.disabled = true;
+    btnVictoryAgain.textContent = `👀 护眼休息 ${eyeLockLeft}s...`;
+    const elTimer = document.getElementById('eyecare-timer')!;
+    const elMsg = document.getElementById('eyecare-msg')!;
+    elTimer.textContent = `${left}s`;
+    elMsg.textContent = 'Great escape! Look far out the window for 20 seconds to rest your eyes!';
+    eyeTimer = window.setInterval(() => {
+      left -= 1;
+      if (eyeLockLeft > 0) {
+        eyeLockLeft -= 1;
+        if (eyeLockLeft > 0) {
+          btnVictoryAgain.disabled = true;
+          btnVictoryAgain.textContent = `👀 护眼休息 ${eyeLockLeft}s...`;
+        } else {
+          btnVictoryAgain.disabled = false;
+          btnVictoryAgain.textContent = victoryNextLabel;
+        }
+      }
+      if (left <= 0) {
+        elTimer.textContent = '✓ DONE';
+        elMsg.textContent = 'Eyes rested! Great adventure and English study today!';
+        clearEyeTimer();
+        btnVictoryAgain.textContent = victoryNextLabel;
+      } else {
+        elTimer.textContent = `${left}s`;
+      }
+    }, 1000);
+  } else if (eyeLockLeft > 0) {
+    btnVictoryAgain.disabled = true;
+    btnVictoryAgain.textContent = `👀 护眼休息 ${eyeLockLeft}s...`;
+  } else {
+    btnVictoryAgain.disabled = false;
+    btnVictoryAgain.textContent = victoryNextLabel;
+  }
 }
 
 function syncHudToPhones(vibrate?: number | number[]): void {
@@ -1213,30 +1290,57 @@ function syncHudToPhones(vibrate?: number | number[]): void {
   sendWs(msg);
 }
 
-// Keyboard shortcuts inside Word Boost Modal, Wall Clue Modal & Shop
+// Keyboard shortcuts inside Word Boost Modal, Wall Clue Modal, Shop, Word Book & QR Popovers
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+
+  // Escape priority: close topmost modal/popover cleanly
+  if (e.code === 'Escape') {
+    if (!screenWordBoost.classList.contains('hidden') || wordEngine.isActive()) {
+      e.preventDefault();
+      closeWordBoostModal(true);
+      return;
+    }
+    if (!qrPopover.classList.contains('hidden') || !titleQrPopover.classList.contains('hidden')) {
+      e.preventDefault();
+      qrPopover.classList.add('hidden');
+      titleQrPopover.classList.add('hidden');
+      return;
+    }
+    if (!screenWordBook.classList.contains('hidden')) {
+      e.preventDefault();
+      screenWordBook.classList.add('hidden');
+      return;
+    }
+    if (activeClue || !screenClue.classList.contains('hidden')) {
+      e.preventDefault();
+      closeWallClue(true);
+      return;
+    }
+    if (world?.state.screen === 'shop' || !screenShop.classList.contains('hidden')) {
+      e.preventDefault();
+      closeShopModal(true);
+      return;
+    }
+  }
 
   if (activeClue) {
     // Ignore the exact keydown event that just opened the Wall Clue (prevents F flash-close!)
     if (e.defaultPrevented || performance.now() - clueOpenedAt < 120) return;
     const focusedBtn = document.activeElement?.tagName === 'BUTTON';
-    if (e.code === 'Escape' || e.code === 'KeyF' || (e.code === 'Space' && !focusedBtn)) {
+    if (e.code === 'KeyF' || (e.code === 'Space' && !focusedBtn)) {
       e.preventDefault();
       closeWallClue(true);
     }
     return;
   }
 
-  if (world?.state.screen === 'shop' && e.code === 'Escape') {
-    e.preventDefault();
-    closeShopModal(true);
-    return;
-  }
-
   if (!wordEngine.isActive()) return;
   const payload = wordEngine.getPayload();
   if (!payload) return;
+
+  // Guard against the opening F/interact keypress leaking into spelling or pick inputs
+  if (e.defaultPrevented || performance.now() - wordModalOpenedAt < 200) return;
 
   const activeEl = document.activeElement;
   const focusedButton = activeEl && activeEl.tagName === 'BUTTON';
@@ -1250,10 +1354,30 @@ window.addEventListener('keydown', (e) => {
   }
 
   const isSpell = Boolean(payload.typedLetters);
-  if (isSpell && /^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault();
-    wordEngine.handleLetter(e.key);
-  } else if (e.code === 'Backspace') {
+  if (isSpell && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    let typedLetter: string | null = null;
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      typedLetter = e.key;
+    } else if (e.key === 'Process' || e.key === 'Unidentified' || e.isComposing) {
+      const codeMatch = /^Key([A-Z])$/.exec(e.code);
+      if (codeMatch) {
+        typedLetter = codeMatch[1].toLowerCase();
+        imeHintUntil = performance.now() + 4500;
+      }
+    }
+    if (typedLetter) {
+      e.preventDefault();
+      wordEngine.handleLetter(typedLetter);
+      if (performance.now() < imeHintUntil && !wmHint.textContent?.includes('中文输入法')) {
+        const cur = wmHint.textContent?.trim();
+        wmHint.textContent = cur
+          ? `${cur} · 💡 中文输入法已兼容，建议切英文键盘`
+          : '💡 中文输入法已兼容，建议切英文键盘';
+      }
+      return;
+    }
+  }
+  if (e.code === 'Backspace') {
     e.preventDefault();
     wordEngine.handleUndo();
   } else if (e.code >= 'Digit1' && e.code <= 'Digit6' && !isSpell) {
@@ -1270,6 +1394,7 @@ btnCrossReview.addEventListener('click', () => {
 });
 document.getElementById('btn-flight-skip')!.addEventListener('click', () => finishFlightToVictory());
 btnVictoryAgain.addEventListener('click', () => {
+  if (eyeLockLeft > 0 || btnVictoryAgain.disabled) return;
   const curUnit = world?.state.unitId || selectedUnitId;
   const curLv = world?.state.levelId || selectedLevelId;
   const unitDef = getUnitDef(curUnit);
@@ -1299,7 +1424,7 @@ document.getElementById('btn-wb-close')!.addEventListener('click', () => {
 
 // HUD Boost Button
 document.getElementById('btn-boost-energy')!.addEventListener('click', () => {
-  if (world?.state.screen === 'playing') openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
+  if (world?.state.screen === 'playing') openWordBoost('energy', '⚡ FREE FULL ENERGY (1 WORD CHECK)');
 });
 
 document.getElementById('btn-quick-rug')!.addEventListener('click', () => world?.toggleRugQuick());
@@ -1338,22 +1463,31 @@ btnFreeTool.addEventListener('click', () => {
   }
 });
 document.getElementById('btn-shop-energy')!.addEventListener('click', () => {
-  if (world) openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
+  if (world) openWordBoost('energy', '⚡ FREE FULL ENERGY (1 WORD CHECK)');
 });
 
-// Guard Busted Controls (Zero Coins — 2-Step Learning Revive!)
+// Guard Busted Controls (Zero Coins — 1-Word Learning Revive!)
 document.getElementById('btn-busted-word')!.addEventListener('click', () => {
-  openWordBoost('escape_guard', '😎 PASS 2-STEP WORD CHECK → CONTINUE FREE!');
+  openWordBoost('escape_guard', '😎 PASS 1 WORD CHECK → CONTINUE FREE!');
 });
 
 // Utility Controls
 const btnMute = document.getElementById('btn-mute')!;
-btnMute.addEventListener('click', () => {
+const btnTitleMute = document.getElementById('btn-title-mute')!;
+function syncMuteButtons(): void {
+  const icon = sfx.muted ? '🔇' : '🔊';
+  btnMute.textContent = icon;
+  btnTitleMute.textContent = icon;
+}
+function toggleMute(): void {
   sfx.muted = !sfx.muted;
   speech.muted = sfx.muted;
   if (speech.muted) speech.stop();
-  btnMute.textContent = sfx.muted ? '🔇' : '🔊';
-});
+  syncMuteButtons();
+}
+btnMute.addEventListener('click', toggleMute);
+btnTitleMute.addEventListener('click', toggleMute);
+syncMuteButtons();
 document.getElementById('btn-qr')!.addEventListener('click', () => qrPopover.classList.toggle('hidden'));
 document.getElementById('btn-title-qr')!.addEventListener('click', () => titleQrPopover.classList.toggle('hidden'));
 btnTitleLan.addEventListener('click', () => setQrNetMode('lan'));
@@ -1446,7 +1580,7 @@ function connectHostWs(): void {
         if (msg.action === 'interact') world.triggerPrimaryInteract();
         else if (msg.action === 'rug') world.toggleRugQuick();
         else if (msg.action === 'stow') world.toggleStowTool();
-        else if (msg.action === 'boost_energy') openWordBoost('energy', '⚡ FREE FULL ENERGY (2-STEP CHECK)');
+        else if (msg.action === 'boost_energy') openWordBoost('energy', '⚡ FREE FULL ENERGY (1 WORD CHECK)');
       } else if (slot === 2) {
         if (msg.action === 'distract_guard') openWordBoost('distract_guard', '📢 P2 DISTRACT GUARD (+14s SAFE!)');
         else if (msg.action === 'send_energy') openWordBoost('energy', '⚡ P2 SEND FULL ENERGY TO P1!');

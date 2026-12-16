@@ -312,7 +312,7 @@ export const UNIT3_DEF: CurriculumUnitDef = {
   destinationName: 'Green Camp',
   passName: 'Eco Badge',
   tools: UNIT3_TOOLS,
-  layerNames: ['Bin 1 · Paper', 'Bin 2 · Kitchen', 'Bin 3 · Harmful', 'Bin 4 · Green Star'],
+  layerNames: ['Eco Stage 1', 'Eco Stage 2', 'Eco Stage 3', 'Eco Champion'],
   guardName: '🧹 Camp Inspector',
   guardApproachLines: [
     { text: 'Camp check! Did you SORT the rubbish?', speak: 'Did you sort the rubbish?' },
