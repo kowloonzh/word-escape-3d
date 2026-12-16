@@ -16,7 +16,7 @@
         <!-- Top Left: Energy + Neon Green Word Boost Button -->
         <div class="hud-top-left">
           <div class="energy-top-row">
-            <button class="boost-pill green" id="btn-boost-energy">⚡ REFILL FREE (1 WORD)</button>
+            <button class="boost-pill green" id="btn-boost-energy">⚡ FREE ENERGY</button>
           </div>
           <div class="energy-bar-wrap">
             <span class="energy-icon">⚡</span>
@@ -65,7 +65,7 @@
             🛏️ [F / Click] Grab Small Spoon under the Bed!
           </div>
           <div class="crit-bar-wrap hidden" id="crit-bar-wrap">
-            <div class="crit-label" id="crit-label">⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!</div>
+            <div class="crit-label" id="crit-label">⚡ CLICK IN GOLD ZONE!</div>
             <div class="crit-track">
               <div class="crit-sweet-zone"></div>
               <div class="crit-needle" id="crit-needle" style="left: 50%"></div>
@@ -88,7 +88,7 @@
           <button class="hud-act-btn" id="btn-quick-rug">🧶 RUG [R]</button>
           <button class="hud-act-btn" id="btn-quick-stow">🫥 HIDE TOOL [H]</button>
           <button class="hud-act-btn" id="btn-lock-mouse">🖱️ FPS LOOK</button>
-          <div class="hud-tip">WASD Walk · Drag / Q-E Look · F / Click Use</div>
+          <div class="hud-tip">WASD Move · Drag Look · Click / F Use</div>
         </div>
 
         <!-- Collapsible QR Popover -->
@@ -293,6 +293,7 @@
           </div>
           <div class="wb-tabs wb-unit-tabs" id="wb-unit-tabs"></div>
           <div class="wb-tabs" id="wb-tabs"></div>
+          <div class="wb-mistakes-bar hidden" id="wb-mistakes-bar"></div>
           <div class="wordbook-grid" id="wordbook-grid"></div>
         </div>
       </div>
@@ -359,6 +360,8 @@
             </div>
             <div class="eyecare-timer" id="eyecare-timer">20s</div>
           </div>
+
+          <div class="dictation-summary-bar hidden" id="victory-dictation-bar"></div>
 
           <div class="victory-report-grid" id="victory-report-grid"></div>
 

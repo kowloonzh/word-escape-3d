@@ -644,9 +644,7 @@ export class EscapeWorld3D {
       outline: doorOutline,
       getPrompt: () => {
         if (this.state.tunnelPercent >= 50) return null;
-        const theme = getSceneTheme(this.state.unitId, this.state.levelId);
-        const verb = this.state.mode === 'console' ? 'Repair Console' : 'Dig Tunnel';
-        return `🔒 ${theme.room2Name} Door — ${verb} to 50% to Open! (${Math.floor(this.state.tunnelPercent)}%/50%)`;
+        return `🔒 Opens at 50%! (${Math.floor(this.state.tunnelPercent)}%)`;
       }
     });
 
@@ -770,13 +768,12 @@ export class EscapeWorld3D {
         getPrompt: () => {
           const clue = getLevelClues(this.state.unitId, this.state.levelId)[cp.slotIdx];
           if (this.state.tunnelPercent < clue.unlockAtPercent) {
-            const act = this.state.mode === 'console' ? 'Console Repair' : 'Tunnel';
-            return `🔒 ${clue.lesson} unlocks at ${clue.unlockAtPercent}% ${act}!`;
+            return `🔒 Opens at ${clue.unlockAtPercent}%!`;
           }
           const done = this.state.verifiedClues.includes(clue.id);
           return done
-            ? `✅ [F / Click] Review ${clue.lesson} (${clue.wordsLabel})`
-            : `🖼️ [F / Click] Chapter ${clue.chapter}: Learn ${clue.lesson} (${clue.wordsLabel})`;
+            ? `✅ [Click] Photo ${clue.chapter} (${clue.wordsLabel})`
+            : `🖼️ [Click] Photo ${clue.chapter} (${clue.wordsLabel})`;
         }
       });
     }
@@ -831,8 +828,8 @@ export class EscapeWorld3D {
       getPrompt: () => {
         const t1 = getUnitDef(this.state.unitId).tools[1];
         return this.state.toolLevel === 0
-          ? `${t1.emoji} [F / Click] Grab ${t1.name} here!`
-          : '🛏️ [F / Click] Quick Rest (+12 Energy, +1 Hour)';
+          ? `${t1.emoji} [Click] Get ${t1.name}`
+          : '🛏️ [Click] Rest (+12⚡)';
       }
     });
 
@@ -941,31 +938,28 @@ export class EscapeWorld3D {
         const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
         if (this.state.tunnelPercent >= 100) {
           if (this.state.verifiedClues.length < levelClues.length) {
-            return `🖼️ 100% Ready! Check all 4 Wall Photos first (${this.state.verifiedClues.length}/4)!`;
+            return `🖼️ Check 4 Photos first! (${this.state.verifiedClues.length}/4)`;
           }
           if (this.state.hasFlightPass) {
-            return isConsole
-              ? `🚀 [F / Click] ACTIVATE ${theme.consoleName?.toUpperCase() || 'PORTAL'} & LAUNCH WORLD FLIGHT!`
-              : `🚀 [F / Click] CRAWL OUT & FLY TO ${unit.destinationName.toUpperCase()}!`;
+            return '🚀 [Click] FINAL TEST & FLY!';
           }
-          return `🔐 100% Ready! Open the Wall Safe in ${theme.room2Name} to get the ${unit.passName}!`;
+          return `🔐 Open Safe in Room 2 first!`;
         }
         if (this.state.toolLevel === 0) {
-          return `⚠️ Look LEFT at the Bed/Gear Bench to grab ${tools[1].name} first!`;
+          return `⬅️ Get ${tools[1].name} on Left first!`;
         }
         const layer = Math.min(3, Math.floor(this.state.tunnelPercent / 25));
         const chapterClue = levelClues[layer];
         if (!this.state.verifiedClues.includes(chapterClue.id)) {
-          return `🖼️ Check the ${chapterClue.lesson} Wall Photo first to unlock Part ${layer + 1}!`;
+          return `🖼️ Check Photo ${layer + 1} first!`;
         }
         const neededTool = layer + 1;
         if (this.state.toolLevel < neededTool) {
-          return `🔧 Upgrade needed! Go to TOOL DESK (Right) for FREE ${tools[neededTool].name}!`;
+          return `➡️ Tool Desk: Free ${tools[neededTool].name}!`;
         }
-        const layerName = unit.layerNames[layer];
         return isConsole
-          ? `⚙️ [F / Click] REPAIR ${theme.consoleName || 'CONSOLE'} (${Math.floor(this.state.tunnelPercent)}% · ${layerName})`
-          : `⛏️ [F / Click] DIG TUNNEL (${Math.floor(this.state.tunnelPercent)}% · ${layerName})`;
+          ? `⚙️ [Click] FIX ${theme.consoleName || 'CONSOLE'} (${Math.floor(this.state.tunnelPercent)}%)`
+          : `⛏️ [Click] DIG! (${Math.floor(this.state.tunnelPercent)}%)`;
       }
     });
 
@@ -985,9 +979,7 @@ export class EscapeWorld3D {
       outline: rugOutline,
       getPrompt: () => {
         if (this.state.mode === 'console') return null;
-        return this.state.rugOpen
-          ? '🧶 [F / R] Cover the Hole with the Rug! (Hide from Guard)'
-          : '🧶 [F / R] Roll Up Panda Rug to Reveal Floor!';
+        return this.state.rugOpen ? '🧶 [R] Hide Rug' : '🧶 [R] Open Rug';
       }
     });
 
@@ -1025,12 +1017,10 @@ export class EscapeWorld3D {
       getPrompt: () => {
         const tools = getUnitDef(this.state.unitId).tools;
         if (this.state.toolLevel === 0) {
-          return `🛠️ [F / Click] TOOL DESK (Grab ${tools[1].name} on the Left first!)`;
+          return `⬅️ Get ${tools[1].name} on Left first!`;
         }
         const next = tools[this.state.toolLevel + 1];
-        return next
-          ? `🛠️ [F / Click] FREE TOOL DESK → Unlock ${next.name} (Learn English!)`
-          : `🛠️ [F / Click] TOOL DESK (Max Tool: ${tools[tools.length - 1].name}!)`;
+        return next ? `🛠️ [Click] Free ${next.name}` : `🛠️ Max Tool Ready!`;
       }
     });
 
@@ -1088,11 +1078,10 @@ export class EscapeWorld3D {
         if (this.state.safeCracked) return null;
         const unit = getUnitDef(this.state.unitId);
         const total = getLevelClues(this.state.unitId, this.state.levelId).length;
-        const act = this.state.mode === 'console' ? 'Console' : 'Tunnel';
         if (this.state.tunnelPercent < 100 || this.state.verifiedClues.length < total) {
-          return `🔒 Wall Safe unlocks at 100% ${act} (Photos ${this.state.verifiedClues.length}/${total} · ${Math.floor(this.state.tunnelPercent)}%)`;
+          return `🔒 Need 100% + 4 Photos (${this.state.verifiedClues.length}/${total})`;
         }
-        return `🔐 [F / Click] Unlock Wall Safe → Get ✈️ ${unit.passName}!`;
+        return `🔐 [Click] Open Safe (${unit.passName})`;
       }
     });
   }
@@ -1726,7 +1715,7 @@ export class EscapeWorld3D {
       digCritPhase: 0,
       interactTarget: null,
       interactPrompt: null,
-      toastText: `${lv.lesson} · Part 1: Click the Wall Photo (${firstClue.wordsLabel}) to start!`,
+      toastText: `⬅️ Click Photo 1 (${firstClue.wordsLabel})!`,
       toastColor: '#38bdf8',
       dialogueSpeaker: `${lv.emoji} ${unit.unitLabel} · ${lv.lesson}`,
       dialogueText:
@@ -1926,7 +1915,7 @@ export class EscapeWorld3D {
         }
         this.callbacks.onTriggerWordBoost(
           'final_escape',
-          `✈️ BUILD THE FINAL SENTENCE TO FLY TO ${unit.destinationName.toUpperCase()}!`
+          `🏆 关底词表默写验收 → ✈️ ${unit.destinationName.toUpperCase()}!`
         );
         return;
       }

@@ -23,6 +23,18 @@ export interface WordProgress {
   masteredCount: number;
   mistakes: number;
   lastSeenAt: number;
+  /** True when the kid missed or needed a hint during dictation — logged to 📕 错词本! */
+  needsDictation?: boolean;
+  /** Count of clean first-try independent dictation passes */
+  dictationPasses?: number;
+}
+
+export interface DictationExamSummary {
+  unitId: UnitId;
+  levelId: LevelId;
+  total: number;
+  firstTryPassedIds: string[];
+  missedIds: string[];
 }
 
 const STORAGE_KEY = 'word_escape_3d_learning_v1';
@@ -334,10 +346,16 @@ interface ActiveChallenge {
   word?: UnitWord;
   secondWord?: UnitWord;
   secondStage?: WordStage;
+  /** Multi-word dictation queue for Final Level Boss Check & Mistake Notebook Drill */
+  wordQueue?: UnitWord[];
+  queueIndex?: number;
+  dictationMode?: boolean;
+  examPassedIds?: string[];
+  examMissedIds?: string[];
   sentence?: UnitSentence;
   stage: WordStage;
-  verifyStep: 1 | 2;
-  verifyTotal: 1 | 2;
+  verifyStep: number;
+  verifyTotal: number;
   verifyNotice?: string;
   stepTransitioning: boolean;
   rewardType: BoostRewardType;
@@ -359,6 +377,7 @@ interface ActiveChallenge {
 export class ProgressiveWordEngine {
   private progress: Record<string, WordProgress> = {};
   private active: ActiveChallenge | null = null;
+  private lastExamSummary: DictationExamSummary | null = null;
   private previewTimer: number | null = null;
   private stepTransitionTimeout: number | null = null;
   private rewardTimeout: number | null = null;
@@ -412,7 +431,19 @@ export class ProgressiveWordEngine {
         const lastSeenAt = Number.isFinite(Number(rec.lastSeenAt))
           ? Math.max(0, Number(rec.lastSeenAt))
           : 0;
-        this.progress[key] = { wordId: key, stage, masteredCount, mistakes, lastSeenAt };
+        const needsDictation = Boolean(rec.needsDictation);
+        const dictationPasses = Number.isFinite(Number(rec.dictationPasses))
+          ? Math.max(0, Math.floor(Number(rec.dictationPasses)))
+          : 0;
+        this.progress[key] = {
+          wordId: key,
+          stage,
+          masteredCount,
+          mistakes,
+          lastSeenAt,
+          needsDictation,
+          dictationPasses
+        };
       }
     } catch {
       this.progress = {};
@@ -435,10 +466,74 @@ export class ProgressiveWordEngine {
         stage: 1,
         masteredCount: 0,
         mistakes: 0,
-        lastSeenAt: 0
+        lastSeenAt: 0,
+        needsDictation: false,
+        dictationPasses: 0
       };
     }
     return this.progress[wordId];
+  }
+
+  public getLastExamSummary(): DictationExamSummary | null {
+    return this.lastExamSummary;
+  }
+
+  /** All words currently logged in 📕 错词本 (failed dictation or has unrecovered mistakes) */
+  public getUnmasteredWords(unitId?: UnitId): UnitWord[] {
+    const pool = unitId ? getUnitDef(unitId).words : ALL_WORDS;
+    const list = pool.filter((w) => {
+      const p = this.getProgress(w.id);
+      return Boolean(p.needsDictation) || p.mistakes > 0;
+    });
+    list.sort((a, b) => {
+      const pa = this.getProgress(a.id);
+      const pb = this.getProgress(b.id);
+      const da = pa.needsDictation ? 1 : 0;
+      const db = pb.needsDictation ? 1 : 0;
+      if (da !== db) return db - da;
+      return pb.mistakes - pa.mistakes;
+    });
+    return list;
+  }
+
+  /** Start a focused independent dictation drill (used by Victory Re-test & 📕 错词本) */
+  public startDictationDrill(wordIds: string[], rewardLabel: string): void {
+    this.clearTimers();
+    const queue = wordIds.map((id) => findWordById(id)).filter((w): w is UnitWord => Boolean(w));
+    if (queue.length === 0) return;
+    this.launchDictationQueue(queue, 'dictation_review', rewardLabel);
+  }
+
+  private launchDictationQueue(queue: UnitWord[], rewardType: BoostRewardType, rewardLabel: string): void {
+    const first = queue[0];
+    this.active = {
+      id: `ch_${this.seq++}`,
+      kind: 'word',
+      word: first,
+      wordQueue: queue,
+      queueIndex: 0,
+      dictationMode: true,
+      examPassedIds: [],
+      examMissedIds: [],
+      stage: 4,
+      verifyStep: 1,
+      verifyTotal: queue.length,
+      stepTransitioning: false,
+      rewardType,
+      rewardLabel,
+      previewSeconds: 0,
+      options: buildStageOptions(first, 4),
+      typedLetters: [],
+      selectedIndices: [],
+      usedHint: false,
+      hadMistake: false,
+      errorFlash: false,
+      solved: false,
+      micListening: false,
+      micTranscript: ''
+    };
+    speech.speak(first.en, 0.82);
+    this.emit();
   }
 
   public getUnitStats(unitId: UnitId = this.currentUnitId): {
@@ -621,9 +716,24 @@ export class ProgressiveWordEngine {
   public startBoost(rewardType: BoostRewardType, rewardLabel: string, maxChapter = 4): void {
     this.clearTimers();
 
-    if (rewardType === 'final_escape' || rewardType === 'safe') {
+    if (rewardType === 'final_escape') {
+      // Final Level Boss Gate: Independent Dictation Check of the level's words!
       const level = getUnitLevelDef(this.currentUnitId, this.currentLevelId);
-      const sentence = rewardType === 'final_escape' ? level.finalSentence : level.safeSentence;
+      const ordered = [...level.words].sort((a, b) => {
+        const pa = this.getProgress(a.id);
+        const pb = this.getProgress(b.id);
+        const scoreA = (pa.needsDictation ? -100 : 0) - pa.mistakes * 20 + (pa.dictationPasses || 0) * 15;
+        const scoreB = (pb.needsDictation ? -100 : 0) - pb.mistakes * 20 + (pb.dictationPasses || 0) * 15;
+        return scoreA - scoreB;
+      });
+      const examQueue = ordered.slice(0, Math.min(8, ordered.length));
+      this.launchDictationQueue(examQueue, 'final_escape', rewardLabel);
+      return;
+    }
+
+    if (rewardType === 'safe') {
+      const level = getUnitLevelDef(this.currentUnitId, this.currentLevelId);
+      const sentence = level.safeSentence;
       this.active = {
         id: `ch_${this.seq++}`,
         kind: 'sentence',
@@ -919,7 +1029,12 @@ export class ProgressiveWordEngine {
     return false;
   }
 
-  private recordWordProgress(word: UnitWord, hadMistake: boolean, usedHint: boolean): void {
+  private recordWordProgress(
+    word: UnitWord,
+    hadMistake: boolean,
+    usedHint: boolean,
+    isDictationExam = false
+  ): void {
     const p = this.getProgress(word.id);
     p.lastSeenAt = Date.now();
     if (!hadMistake && !usedHint) {
@@ -928,9 +1043,22 @@ export class ProgressiveWordEngine {
       } else {
         p.masteredCount += 1;
       }
-      if (p.mistakes > 0) p.mistakes -= 1;
-    } else if (p.stage === 4) {
-      p.stage = 3;
+      if (isDictationExam) {
+        p.stage = 4;
+        p.masteredCount = Math.max(1, p.masteredCount);
+        p.dictationPasses = (p.dictationPasses || 0) + 1;
+        p.needsDictation = false;
+        p.mistakes = 0;
+      } else if (p.mistakes > 0) {
+        p.mistakes -= 1;
+      }
+    } else {
+      if (isDictationExam) {
+        p.needsDictation = true;
+      }
+      if (p.stage === 4) {
+        p.stage = 3;
+      }
     }
     this.save();
   }
@@ -939,8 +1067,63 @@ export class ProgressiveWordEngine {
     const ch = this.active;
     if (!ch || ch.solved || ch.stepTransitioning) return;
 
+    // Multi-word Dictation Exam / Mistake Drill queue progression!
+    if (ch.kind === 'word' && ch.wordQueue && ch.queueIndex !== undefined) {
+      const finishedWord = ch.word;
+      const cleanFirstTry = !ch.hadMistake && !ch.usedHint;
+      if (finishedWord) {
+        this.recordWordProgress(finishedWord, ch.hadMistake, ch.usedHint, true);
+        if (cleanFirstTry) ch.examPassedIds?.push(finishedWord.id);
+        else ch.examMissedIds?.push(finishedWord.id);
+      }
+
+      const nextIdx = ch.queueIndex + 1;
+      if (nextIdx < ch.wordQueue.length) {
+        ch.stepTransitioning = true;
+        ch.errorFlash = false;
+        ch.verifyNotice = cleanFirstTry
+          ? `✅ NICE! (${nextIdx}/${ch.wordQueue.length}) Next word...`
+          : `📕 Logged to Mistake Book! (${nextIdx}/${ch.wordQueue.length}) Next word...`;
+        if (finishedWord) speech.speak(finishedWord.en, 0.84);
+        this.emit();
+
+        const nextWord = ch.wordQueue[nextIdx];
+        this.stepTransitionTimeout = window.setTimeout(() => {
+          if (this.active !== ch) return;
+          this.stepTransitionTimeout = null;
+          ch.stepTransitioning = false;
+          ch.queueIndex = nextIdx;
+          ch.verifyStep = nextIdx + 1;
+          ch.verifyNotice = undefined;
+          ch.word = nextWord;
+          ch.stage = 4;
+          ch.options = buildStageOptions(nextWord, 4);
+          ch.typedLetters = [];
+          ch.selectedIndices = [];
+          ch.hadMistake = false;
+          ch.usedHint = false;
+          ch.errorFlash = false;
+          ch.hintText = undefined;
+          ch.micListening = false;
+          ch.micTranscript = '';
+          speech.speak(nextWord.en, 0.82);
+          this.emit();
+        }, 880);
+        return;
+      }
+
+      // Entire dictation queue complete! Save summary for Victory Scorecard!
+      this.lastExamSummary = {
+        unitId: this.currentUnitId,
+        levelId: this.currentLevelId,
+        total: ch.wordQueue.length,
+        firstTryPassedIds: [...(ch.examPassedIds || [])],
+        missedIds: [...(ch.examMissedIds || [])]
+      };
+    }
+
     // If Step 1 of a 2-step check just passed, advance cleanly to Step 2 at its gentle progressive stage!
-    if (ch.kind === 'word' && ch.verifyStep === 1 && ch.verifyTotal === 2 && ch.secondWord) {
+    if (ch.kind === 'word' && !ch.wordQueue && ch.verifyStep === 1 && ch.verifyTotal === 2 && ch.secondWord) {
       if (ch.word) {
         this.recordWordProgress(ch.word, ch.hadMistake, ch.usedHint);
       }
@@ -991,7 +1174,7 @@ export class ProgressiveWordEngine {
           : '';
     if (spoken) speech.speak(spoken, 0.84);
 
-    if (ch.kind === 'word' && ch.word) {
+    if (ch.kind === 'word' && ch.word && !ch.wordQueue) {
       this.recordWordProgress(ch.word, ch.hadMistake, ch.usedHint);
     }
 
@@ -1067,13 +1250,13 @@ export class ProgressiveWordEngine {
     }
 
     const w = ch.word!;
-    const showZh = ch.stage <= 2 || ch.hadMistake;
+    const showZh = Boolean(ch.dictationMode) || ch.stage <= 2 || ch.hadMistake;
     const zhSuffix = showZh ? ` (${w.zh})` : '';
     const prompts: Record<WordStage, string> = {
-      1: `LISTEN & MATCH · ${w.zh} · ${w.simpleClue}`,
-      2: `USE IN SCENE · Pick the word for “${w.zh}”!`,
-      3: `HALF SPELL · Fill the 2 missing letters!${zhSuffix}`,
-      4: `MASTER SPELL · Spell or speak the word!${zhSuffix}`
+      1: `LISTEN & PICK · ${w.zh}`,
+      2: `PICK WORD · ${w.zh}`,
+      3: `FILL 2 LETTERS${zhSuffix}`,
+      4: ch.dictationMode ? `✍️ DICTATION · ${w.zh}` : `SPELL IT${zhSuffix}`
     };
     const hearText =
       ch.previewSeconds > 0
@@ -1122,6 +1305,7 @@ export class ProgressiveWordEngine {
       verifyStep: ch.verifyStep,
       verifyTotal: ch.verifyTotal,
       verifyNotice: ch.verifyNotice,
+      dictationMode: Boolean(ch.dictationMode),
       audioUrls: resolveAudioUrls(hearText)
     };
   }

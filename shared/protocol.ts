@@ -9,7 +9,8 @@ export type BoostRewardType =
   | 'escape_guard'
   | 'distract_guard'
   | 'clue_verify'
-  | 'final_escape';
+  | 'final_escape'
+  | 'dictation_review';
 
 export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'clue' | 'busted' | 'victory';
 
@@ -51,10 +52,12 @@ export interface WordChallengePayload {
   errorFlash?: boolean;
   solved?: boolean;
   hintText?: string;
-  /** Two-layer verification step indicator (e.g., Layer 1/2 Meaning -> Layer 2/2 Spelling) */
-  verifyStep?: 1 | 2;
-  verifyTotal?: 1 | 2;
+  /** Multi-step progress indicator (2-step check or Final Level Dictation 1/6..6/6) */
+  verifyStep?: number;
+  verifyTotal?: number;
   verifyNotice?: string;
+  /** True during Final Level Dictation Boss Check or Mistake Notebook Drill */
+  dictationMode?: boolean;
   /** Pre-generated neural English MP3 clip(s) for direct phone & host playback */
   audioUrls?: string[];
 }

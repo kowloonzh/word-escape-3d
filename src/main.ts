@@ -146,7 +146,9 @@ const levelSelector = document.getElementById('level-selector')!;
 const wbTitle = document.getElementById('wb-title')!;
 const wbUnitTabs = document.getElementById('wb-unit-tabs')!;
 const wbTabs = document.getElementById('wb-tabs')!;
+const wbMistakesBar = document.getElementById('wb-mistakes-bar')!;
 const btnVictoryAgain = document.getElementById('btn-victory-again')!;
+const victoryDictationBar = document.getElementById('victory-dictation-bar')!;
 const victoryImg = document.getElementById('victory-img') as HTMLImageElement;
 const victoryTitle = document.getElementById('victory-title')!;
 const victoryLevelBadge = document.getElementById('victory-level-badge')!;
@@ -157,7 +159,7 @@ let selectedUnitId: UnitId = isValidUnitId(savedUnitRaw) ? savedUnitRaw : 'g5a_u
 const savedLevel = Number(localStorage.getItem('escape_chengdu_level') || '1');
 let selectedLevelId: LevelId =
   savedLevel === 1 || savedLevel === 2 || savedLevel === 3 || savedLevel === 4 ? savedLevel : 1;
-let wordBookUnitId: UnitId = selectedUnitId;
+let wordBookUnitId: UnitId | 'mistakes' = selectedUnitId;
 let wordBookFilter: LevelId | 'all' = selectedLevelId;
 
 let ws: WebSocket | null = null;
@@ -393,7 +395,11 @@ function closeWordBoostModal(fromHostGesture = false): void {
     syncHudToPhones();
     return;
   }
-  if (bustedPending) {
+  if (!screenVictory.classList.contains('hidden')) {
+    renderVictory();
+  } else if (!screenWordBook.classList.contains('hidden')) {
+    renderWordBook();
+  } else if (bustedPending) {
     world.setScreen('busted');
     screenBusted.classList.remove('hidden');
   } else if (world.state.screen === 'word_boost') {
@@ -469,6 +475,14 @@ const wordEngine = new ProgressiveWordEngine(
     syncHudToPhones();
   },
   (rewardType, wordEn, clueId) => {
+    if (rewardType === 'dictation_review') {
+      sfx.playVictory();
+      refreshMasteryUI();
+      if (!screenVictory.classList.contains('hidden')) renderVictory();
+      if (!screenWordBook.classList.contains('hidden')) renderWordBook();
+      syncHudToPhones([40, 40, 90]);
+      return;
+    }
     if (rewardType === 'escape_guard') {
       bustedPending = false;
     }
@@ -545,7 +559,11 @@ function refreshMasteryUI(): void {
   titleUnitBadge.textContent = unit.badgeText;
   titleMainHeading.innerHTML = unit.heroTitleHtml;
   titleMainSub.textContent = unit.heroSub;
-  btnWordBook.textContent = `📖 ${unit.unitLabel.toUpperCase()} WORD BOOK (${unit.words.length})`;
+  const unmasteredCount = wordEngine.getUnmasteredWords().length;
+  btnWordBook.textContent =
+    unmasteredCount > 0
+      ? `📖 WORD BOOK (${unit.words.length}) · 📕 ${unmasteredCount}错词`
+      : `📖 ${unit.unitLabel.toUpperCase()} WORD BOOK (${unit.words.length})`;
 
   const reviewOn = wordEngine.isCrossUnitReviewEnabled();
   btnCrossReview.classList.toggle('active', reviewOn);
@@ -608,32 +626,27 @@ function renderHud(st: EscapeState): void {
   const levelClues = lv.clues;
 
   btnQuickRug.classList.toggle('hidden', isConsole);
-  critLabel.textContent = isConsole
-    ? '⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER REPAIR!'
-    : '⚡ TAP [F / CLICK] IN GOLD ZONE FOR SUPER DIG!';
+  critLabel.textContent = isConsole ? '⚡ CLICK IN GOLD ZONE!' : '⚡ CLICK IN GOLD ZONE!';
 
   hudClock.textContent = `${unit.unitLabel} LV.${lv.id} · ${theme.sceneNameZh.split(' + ')[0]}`;
   const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
   hudTunnel.textContent = isConsole
     ? `⚙️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`
     : `🕳️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`;
-  hudClues.innerHTML = `🖼️ Clues <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
+  hudClues.innerHTML = `🖼️ Photos <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
   hudPass.innerHTML = st.hasFlightPass
     ? `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>✓</strong>`
     : `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>🔒</strong>`;
   hudPassPill.classList.toggle('unlocked', st.hasFlightPass);
 
   const tool = tools[st.toolLevel] || tools[0];
-  hudTool.textContent = st.toolStowed ? `🫥 ${tool.name} (Hidden)` : `${tool.emoji} ${tool.name} (Lv.${st.toolLevel})`;
+  hudTool.textContent = st.toolStowed ? `🫥 ${tool.name} (Hidden)` : `${tool.emoji} ${tool.name}`;
 
   hudGuard.className = `guard-pill ${st.guardStatus}`;
-  const patrolName = isConsole ? 'DRONE' : 'GUARD';
-  if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 ${patrolName} SAFE (${st.guardDistance}m)`;
+  if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 SAFE (${st.guardDistance}m)`;
   else if (st.guardStatus === 'coming')
-    hudGuard.textContent = isConsole
-      ? `🟡 DRONE COMING! PRESS [H] TO HIDE TOOL!`
-      : `🟡 GUARD COMING! PRESS [R] & [H]!`;
-  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 ${patrolName} SCANNING! STAY HIDDEN!`;
+    hudGuard.textContent = isConsole ? `🟡 DRONE! Press [H]!` : `🟡 GUARD! [R] + [H]!`;
+  else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 HIDE NOW!`;
   else hudGuard.textContent = `🚨 CAUGHT!`;
 
   crosshairDot.classList.toggle('active', Boolean(st.interactTarget));
@@ -690,30 +703,28 @@ function renderHud(st: EscapeState): void {
   if (needChapterClue) {
     goalNow.textContent =
       curLayer >= 2
-        ? `🚪 Walk through Back Door into ${theme.room2Name} → Learn ${curClue.lesson} (${curClue.wordsLabel})!`
-        : `🖼️ ${curClue.lesson}: Follow BLUE beacon → Learn (${curClue.wordsLabel})!`;
+        ? `⬆️ Back Door Open! Photo ${curClue.chapter}`
+        : `⬅️ Go to BLUE Photo ${curClue.chapter}!`;
   } else if (st.toolLevel === 0) {
-    goalNow.textContent = `${tools[1].emoji} Look LEFT → Click / [F] to grab your ${tools[1].name}!`;
+    goalNow.textContent = `⬅️ Left Bed: Get ${tools[1].name}!`;
   } else if (needUpgrade) {
     const nextTool = tools[curLayer + 1];
-    goalNow.textContent = `🛠️ Click TOOL DESK (Right) → Review words for FREE ${nextTool.name}!`;
+    goalNow.textContent = `➡️ Right Desk: Free ${nextTool.name}!`;
   } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
-    goalNow.textContent = `🔐 Walk into ${theme.room2Name} (Back Door) → Open Wall Safe for ${unit.passName}!`;
+    goalNow.textContent = `⬆️ Room 2: Open Wall Safe!`;
   } else if (readyExit) {
     if (isConsole) {
-      goalNow.textContent = `🚀 Click ${theme.consoleName || 'Landmark Console'} → Build final sentence & LAUNCH!`;
+      goalNow.textContent = `🚀 Click Console → Final Test!`;
     } else {
-      goalNow.textContent = st.rugOpen
-        ? '🚀 Click the glowing GREEN tunnel → Build final sentence & FLY TO CHENGDU!'
-        : '🧶 Press [R] to open the Panda Rug, then click the green tunnel to ESCAPE!';
+      goalNow.textContent = st.rugOpen ? '🚀 Click Green Hole → Final Test!' : '🧶 Press [R] → Open Rug!';
     }
   } else if (!isConsole && !st.rugOpen) {
-    goalNow.textContent = '🧶 Click the Panda Rug (or press [R]) to open the secret hole!';
+    goalNow.textContent = '⬇️ Press [R] → Open Rug!';
   } else {
     const nextTarget = (curLayer + 1) * 25;
     goalNow.textContent = isConsole
-      ? `⚙️ Click ${theme.consoleName || 'Console'} (or press [F]) to REPAIR! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`
-      : `⛏️ Click the hole (or press [F]) to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
+      ? `⚙️ Click Console! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`
+      : `⛏️ Click Hole to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
   }
 }
 
@@ -734,15 +745,19 @@ function renderWordModal(p: WordChallengePayload | null): void {
     3: 'LEVEL 3/4 · 补缺字母',
     4: 'LEVEL 4/4 · 独立全拼'
   };
-  const stepPrefix = p.verifyTotal === 2 ? `(${p.verifyStep}/2) ` : '';
+  const stepPrefix = p.verifyTotal && p.verifyTotal > 1 ? `(${p.verifyStep}/${p.verifyTotal}) ` : '';
   if (p.solved) {
-    wmStageBadge.textContent = '✓ AWESOME! UNLOCKED!';
+    wmStageBadge.textContent = p.dictationMode ? '🏆 默写通关！' : '✓ AWESOME! UNLOCKED!';
   } else if (p.verifyNotice) {
-    wmStageBadge.textContent = '✓ STEP 1/2 CLEAR!';
+    wmStageBadge.textContent = p.dictationMode
+      ? `✍️ 默写进度 ${p.verifyStep}/${p.verifyTotal}`
+      : '✓ STEP 1/2 CLEAR!';
+  } else if (p.dictationMode) {
+    wmStageBadge.textContent = `✍️ 独立默写 ${p.verifyStep}/${p.verifyTotal}`;
   } else if (p.selectedIndices) {
-    wmStageBadge.textContent = '⭐ 整句运用 CHALLENGE';
+    wmStageBadge.textContent = '⭐ 整句拼装';
   } else {
-    wmStageBadge.textContent = `${stepPrefix}${stageBadgeLabels[p.stage] || 'UNIT 5'}`;
+    wmStageBadge.textContent = `${stepPrefix}${stageBadgeLabels[p.stage] || 'ENGLISH'}`;
   }
   if (wmSceneImg.getAttribute('src') !== p.imageUrl) wmSceneImg.src = p.imageUrl;
   wmLessonTag.textContent = `${p.emoji} ${p.lesson}`;
@@ -928,10 +943,18 @@ function renderShop(): void {
 }
 
 function renderWordBook(): void {
-  const unit = getUnitDef(wordBookUnitId);
-  wbTitle.textContent = `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (${unit.words.length} Words)`;
+  const unmastered = wordEngine.getUnmasteredWords();
 
   wbUnitTabs.innerHTML = '';
+  const mistakeTab = document.createElement('button');
+  mistakeTab.className = wordBookUnitId === 'mistakes' ? 'wb-tab active mistake-tab' : 'wb-tab mistake-tab';
+  mistakeTab.textContent = `📕 错词本 (${unmastered.length})`;
+  mistakeTab.addEventListener('click', () => {
+    wordBookUnitId = 'mistakes';
+    renderWordBook();
+  });
+  wbUnitTabs.appendChild(mistakeTab);
+
   for (const u of ALL_UNITS) {
     const ub = document.createElement('button');
     ub.className = wordBookUnitId === u.id ? 'wb-tab active' : 'wb-tab';
@@ -943,6 +966,49 @@ function renderWordBook(): void {
     });
     wbUnitTabs.appendChild(ub);
   }
+
+  const grid = document.getElementById('wordbook-grid')!;
+  grid.innerHTML = '';
+
+  if (wordBookUnitId === 'mistakes') {
+    wbTitle.textContent = `📕 错词本 · 未掌握默写词汇 (${unmastered.length} 词)`;
+    wbTabs.innerHTML = '';
+    wbTabs.classList.add('hidden');
+    wbMistakesBar.classList.remove('hidden');
+    if (unmastered.length === 0) {
+      wbMistakesBar.innerHTML = `<span>🎉 太棒了！目前没有未掌握的错词，继续闯关吧！</span>`;
+      return;
+    }
+    wbMistakesBar.innerHTML = `
+      <span>📕 共记录 <strong>${unmastered.length}</strong> 个易错/待默写词汇（独立默对一次即自动移出错词本！）</span>
+      <button class="btn-comic-primary small" id="btn-drill-mistakes">⚡ 专项默写错词 (${Math.min(8, unmastered.length)}词)</button>
+    `;
+    document.getElementById('btn-drill-mistakes')?.addEventListener('click', () => {
+      const ids = unmastered.slice(0, 8).map((w) => w.id);
+      wordEngine.startDictationDrill(ids, '📕 错词本专项默写');
+    });
+    for (const w of unmastered) {
+      const p = wordEngine.getProgress(w.id);
+      const btn = document.createElement('button');
+      btn.className = 'wb-card needs-practice';
+      btn.innerHTML = `
+        <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
+        <div>
+          <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage rose">📕 待默写 (错${p.mistakes}次)</span></div>
+          <div class="wb-clue">${w.syllables} · ${w.lesson}</div>
+          <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => speech.speak(`${w.en}. ${w.exampleSentence}`, 0.88));
+      grid.appendChild(btn);
+    }
+    return;
+  }
+
+  wbTabs.classList.remove('hidden');
+  wbMistakesBar.classList.add('hidden');
+  const unit = getUnitDef(wordBookUnitId);
+  wbTitle.textContent = `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (${unit.words.length} Words)`;
 
   wbTabs.innerHTML = '';
   const tabDefs: Array<{ id: LevelId | 'all'; label: string }> = [
@@ -960,18 +1026,22 @@ function renderWordBook(): void {
     wbTabs.appendChild(b);
   }
 
-  const grid = document.getElementById('wordbook-grid')!;
-  grid.innerHTML = '';
   const words = wordBookFilter === 'all' ? unit.words : getUnitLevelDef(wordBookUnitId, wordBookFilter).words;
   for (const w of words) {
     const p = wordEngine.getProgress(w.id);
-    const stageBadge = p.masteredCount > 0 ? '🏆 MASTERED' : `Lv.${p.stage}/4`;
+    const stageBadge = p.needsDictation
+      ? '📕 待默写'
+      : p.dictationPasses && p.dictationPasses > 0
+        ? '✅ 已默过'
+        : p.masteredCount > 0
+          ? '🏆 MASTERED'
+          : `Lv.${p.stage}/4`;
     const btn = document.createElement('button');
-    btn.className = 'wb-card';
+    btn.className = p.needsDictation ? 'wb-card needs-practice' : 'wb-card';
     btn.innerHTML = `
       <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
       <div>
-        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage">${stageBadge}</span></div>
+        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage ${p.needsDictation ? 'rose' : ''}">${stageBadge}</span></div>
         <div class="wb-clue">${w.syllables} · ${w.simpleClue}</div>
         <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
       </div>
@@ -1004,19 +1074,71 @@ function renderVictory(): void {
     btnVictoryAgain.textContent = `🔄 REPLAY ${lv.lesson.toUpperCase()}`;
   }
 
+  // Final Level Dictation Scorecard + One-Click Mistake Re-Test!
+  const summary = wordEngine.getLastExamSummary();
+  const levelMissedWords = lv.words.filter((w) => wordEngine.getProgress(w.id).needsDictation);
+  const missedIds =
+    summary && summary.unitId === curUnitId && summary.levelId === curLvId && summary.missedIds.length > 0
+      ? summary.missedIds.filter((id) => wordEngine.getProgress(id).needsDictation)
+      : levelMissedWords.map((w) => w.id);
+
+  victoryDictationBar.classList.remove('hidden');
+  if (summary && summary.unitId === curUnitId && summary.levelId === curLvId) {
+    const passed = summary.firstTryPassedIds.length;
+    const total = summary.total;
+    if (missedIds.length === 0) {
+      victoryDictationBar.className = 'dictation-summary-bar perfect';
+      victoryDictationBar.innerHTML = `
+        <div><strong>🏆 关底默写全对！</strong> 一次独立默写通过 <strong>${passed} / ${total}</strong> 词！太厉害啦！</div>
+      `;
+    } else {
+      const missedLabels = missedIds
+        .map((id) => findWordById(id)?.en)
+        .filter(Boolean)
+        .join(' · ');
+      victoryDictationBar.className = 'dictation-summary-bar has-missed';
+      victoryDictationBar.innerHTML = `
+        <div>
+          <strong>📊 关底默写验收：一次通过 ${passed} / ${total} 词</strong>
+          <div class="dictation-missed-list">📕 未掌握（已自动记入错词本）：${missedLabels}</div>
+        </div>
+        <button class="btn-comic-primary small" id="btn-retest-missed">🔁 立刻复默这 ${missedIds.length} 词</button>
+      `;
+      document.getElementById('btn-retest-missed')?.addEventListener('click', () => {
+        wordEngine.startDictationDrill(missedIds, '🔁 复默本关未掌握词汇');
+      });
+    }
+  } else if (missedIds.length > 0) {
+    victoryDictationBar.className = 'dictation-summary-bar has-missed';
+    victoryDictationBar.innerHTML = `
+      <div><strong>📕 本关还有 ${missedIds.length} 个待巩固默写词</strong></div>
+      <button class="btn-comic-primary small" id="btn-retest-missed">🔁 复默这 ${missedIds.length} 词</button>
+    `;
+    document.getElementById('btn-retest-missed')?.addEventListener('click', () => {
+      wordEngine.startDictationDrill(missedIds, '🔁 复默本关未掌握词汇');
+    });
+  } else {
+    victoryDictationBar.classList.add('hidden');
+  }
+
   const grid = document.getElementById('victory-report-grid')!;
   grid.innerHTML = '';
   for (const w of lv.words) {
     const p = wordEngine.getProgress(w.id);
-    const status =
-      p.masteredCount > 0 ? '🏆 MASTERED' : p.mistakes > 0 ? `🎯 Lv.${p.stage}/4 (Practice)` : `⭐ Lv.${p.stage}/4`;
+    const status = p.needsDictation
+      ? '📕 待默写（已入错词本）'
+      : p.dictationPasses && p.dictationPasses > 0
+        ? '✅ 一次默过'
+        : p.masteredCount > 0
+          ? '🏆 MASTERED'
+          : `⭐ Lv.${p.stage}/4`;
     const btn = document.createElement('button');
-    btn.className = 'wb-card';
+    btn.className = p.needsDictation ? 'wb-card needs-practice' : 'wb-card';
     btn.innerHTML = `
       <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
       <div>
-        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage">${status}</span></div>
-        <div class="wb-clue">${w.simpleClue}</div>
+        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage ${p.needsDictation ? 'rose' : ''}">${status}</span></div>
+        <div class="wb-clue">${w.syllables} · ${w.simpleClue}</div>
         <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
       </div>
     `;
