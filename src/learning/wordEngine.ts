@@ -125,6 +125,11 @@ for (const w of ALL_WORDS) {
   CLIP_MAP[normalizeClipKey(w.exampleSentence)] = w.sentenceAudioUrl;
 }
 for (const unit of ALL_UNITS) {
+  if (unit.id !== 'g5a_u5' && unit.id !== 'g5a_u6') {
+    [...unit.guardApproachLines, ...unit.guardLeaveLines].forEach((g, idx) => {
+      CLIP_MAP[normalizeClipKey(g.speak)] = `/audio/${unit.id}_g${idx + 1}.mp3`;
+    });
+  }
   for (const lv of unit.levels) {
     for (const c of lv.clues) {
       CLIP_MAP[normalizeClipKey(c.sentence)] = c.sentenceAudioUrl;

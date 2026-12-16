@@ -1,10 +1,19 @@
 // Extensible Primary School English Curriculum Types (Grades 3–6, multi-unit ready!)
 
-export type UnitId = 'g5a_u5' | 'g5a_u6';
+export type UnitId = 'g5a_u1' | 'g5a_u2' | 'g5a_u3' | 'g5a_u5' | 'g5a_u6' | 'g5a_u7';
 
 export type LevelId = 1 | 2 | 3 | 4;
 
-export type GameplayMode = 'tunnel' | 'console';
+/**
+ * 6 distinct 3D core interaction mechanics (zero repetition across units!):
+ * - tunnel   (Unit 5): Lift Panda Rug & dig secret tunnel
+ * - console  (Unit 6): Repair 4 bespoke 3D world landmark consoles
+ * - targets  (Unit 1): Strike floating glowing Journey/Kung Fu rune targets
+ * - lanterns (Unit 2): Light & launch floating sky lanterns from a Solar-Term Wheel
+ * - sorting  (Unit 3): Toss eco-bags into 3-color recycling bins (Recyclable/Harmful/Waste)
+ * - sports   (Unit 7): Strike moving Olympic goal target & light the 5 Olympic rings
+ */
+export type GameplayMode = 'tunnel' | 'console' | 'targets' | 'lanterns' | 'sorting' | 'sports';
 
 export interface ToolDef {
   level: number;

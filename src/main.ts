@@ -522,13 +522,12 @@ try {
       wordEngine.close();
       screenWordBoost.classList.add('hidden');
       screenShop.classList.add('hidden');
-      const isConsole = world?.state.mode === 'console';
-      bustedTitle.textContent = isConsole
-        ? 'STOP! THE SECURITY DRONE SAW YOUR TOOL!'
-        : 'STOP! THE GUARD ROBOT SAW YOU!';
-      bustedDesc.innerHTML = isConsole
-        ? '🛸 Security Drone: “Pass 1 English word check to slip past and keep exploring! Remember: press <code>H</code> to hide your explorer tool when the drone scans!”'
-        : '🤖 Guard: “Who is going there? Pass 1 English word check to slip past and keep going! Remember: press <code>R</code> to close the rug & <code>H</code> to hide your tool!”';
+      const isCenterProp = world?.state.mode !== 'tunnel';
+      const unit = world ? getUnitDef(world.state.unitId) : getUnitDef(selectedUnitId);
+      bustedTitle.textContent = `STOP! ${unit.guardName.toUpperCase()} SAW YOU!`;
+      bustedDesc.innerHTML = isCenterProp
+        ? `${unit.guardName}: “Pass 1 word check to keep going! Press <code>H</code> to hide your tool!”`
+        : `${unit.guardName}: “Pass 1 word check to keep going! Press <code>R</code> & <code>H</code> to hide!”`;
       screenBusted.classList.remove('hidden');
       syncHudToPhones([120, 60, 120]);
     },
@@ -622,21 +621,31 @@ function renderHud(st: EscapeState): void {
   const lv = getUnitLevelDef(st.unitId, st.levelId);
   const theme = getSceneTheme(st.unitId, st.levelId);
   const tools = unit.tools;
-  const isConsole = st.mode === 'console';
+  const isCenterProp = st.mode !== 'tunnel';
   const levelClues = lv.clues;
 
-  btnQuickRug.classList.toggle('hidden', isConsole);
-  critLabel.textContent = isConsole ? '⚡ CLICK IN GOLD ZONE!' : '⚡ CLICK IN GOLD ZONE!';
+  btnQuickRug.classList.toggle('hidden', isCenterProp);
+  critLabel.textContent = '⚡ CLICK IN GOLD ZONE!';
 
   hudClock.textContent = `${unit.unitLabel} LV.${lv.id} · ${theme.sceneNameZh.split(' + ')[0]}`;
   const chapIdx = Math.min(3, Math.floor(st.tunnelPercent / 25));
-  hudTunnel.textContent = isConsole
-    ? `⚙️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`
-    : `🕳️ ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`;
+  const modeIcon =
+    st.mode === 'targets'
+      ? '⚡'
+      : st.mode === 'lanterns'
+        ? '🏮'
+        : st.mode === 'sorting'
+          ? '♻️'
+          : st.mode === 'sports'
+            ? '🏅'
+            : st.mode === 'console'
+              ? '⚙️'
+              : '🕳️';
+  hudTunnel.textContent = `${modeIcon} ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`;
   hudClues.innerHTML = `🖼️ Photos <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
   hudPass.innerHTML = st.hasFlightPass
-    ? `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>✓</strong>`
-    : `${isConsole ? '🛂' : '✈️'} ${unit.passName} <strong>🔒</strong>`;
+    ? `${isCenterProp ? '🏅' : '✈️'} ${unit.passName} <strong>✓</strong>`
+    : `${isCenterProp ? '🏅' : '✈️'} ${unit.passName} <strong>🔒</strong>`;
   hudPassPill.classList.toggle('unlocked', st.hasFlightPass);
 
   const tool = tools[st.toolLevel] || tools[0];
@@ -645,7 +654,7 @@ function renderHud(st: EscapeState): void {
   hudGuard.className = `guard-pill ${st.guardStatus}`;
   if (st.guardStatus === 'safe') hudGuard.textContent = `🟢 SAFE (${st.guardDistance}m)`;
   else if (st.guardStatus === 'coming')
-    hudGuard.textContent = isConsole ? `🟡 DRONE! Press [H]!` : `🟡 GUARD! [R] + [H]!`;
+    hudGuard.textContent = isCenterProp ? `🟡 PATROL! Press [H]!` : `🟡 GUARD! [R] + [H]!`;
   else if (st.guardStatus === 'watching') hudGuard.textContent = `🔴 HIDE NOW!`;
   else hudGuard.textContent = `🚨 CAUGHT!`;
 
@@ -713,18 +722,22 @@ function renderHud(st: EscapeState): void {
   } else if (st.tunnelPercent >= 100 && !st.hasFlightPass) {
     goalNow.textContent = `⬆️ Room 2: Open Wall Safe!`;
   } else if (readyExit) {
-    if (isConsole) {
-      goalNow.textContent = `🚀 Click Console → Final Test!`;
+    if (isCenterProp) {
+      goalNow.textContent = `🚀 Click Center → Final Test!`;
     } else {
       goalNow.textContent = st.rugOpen ? '🚀 Click Green Hole → Final Test!' : '🧶 Press [R] → Open Rug!';
     }
-  } else if (!isConsole && !st.rugOpen) {
+  } else if (!isCenterProp && !st.rugOpen) {
     goalNow.textContent = '⬇️ Press [R] → Open Rug!';
   } else {
     const nextTarget = (curLayer + 1) * 25;
-    goalNow.textContent = isConsole
-      ? `⚙️ Click Console! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`
-      : `⛏️ Click Hole to DIG! (${Math.floor(st.tunnelPercent)}% → ${nextTarget}%)`;
+    const pct = Math.floor(st.tunnelPercent);
+    if (st.mode === 'targets') goalNow.textContent = `⚡ Click Runes! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'lanterns') goalNow.textContent = `🏮 Light Lantern! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'sorting') goalNow.textContent = `♻️ Sort Bins! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'sports') goalNow.textContent = `🏅 Shoot Goal! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'console') goalNow.textContent = `⚙️ Click Console! (${pct}% → ${nextTarget}%)`;
+    else goalNow.textContent = `⛏️ Click Hole to DIG! (${pct}% → ${nextTarget}%)`;
   }
 }
 
@@ -909,8 +922,8 @@ function renderShop(): void {
     shopToolIcon.textContent = maxTool.emoji;
     shopToolTitle.textContent = `MAX TOOL: ${maxTool.name}!`;
     shopToolDesc.textContent =
-      st.mode === 'console'
-        ? 'You already unlocked the strongest tool! Finish repairing the Landmark Console to 100%!'
+      st.mode !== 'tunnel'
+        ? 'You already unlocked the strongest tool! Finish to 100%!'
         : 'You already unlocked the strongest drill! Go dig to 100%!';
     btnFreeTool.textContent = '✓ ALL TOOLS UNLOCKED';
     btnFreeTool.disabled = true;
@@ -920,10 +933,10 @@ function renderShop(): void {
   const requiredClue = getLevelClues(st.unitId, st.levelId)[nextTool.level - 1];
   const unlockedChapter = world.getUnlockedChapter();
   if (unlockedChapter < nextTool.level) {
-    const verb = st.mode === 'console' ? 'Repair the console' : 'Dig the tunnel';
+    const verb = st.mode !== 'tunnel' ? 'Reach' : 'Dig the tunnel to';
     shopToolIcon.textContent = nextTool.emoji;
     shopToolTitle.textContent = `Locked: ${nextTool.name}`;
-    shopToolDesc.textContent = `${verb} to ${(nextTool.level - 1) * 25}% to unlock Part ${nextTool.level}!`;
+    shopToolDesc.textContent = `${verb} ${(nextTool.level - 1) * 25}% to unlock Part ${nextTool.level}!`;
     btnFreeTool.textContent = `🔒 REACH ${(nextTool.level - 1) * 25}% FIRST`;
     btnFreeTool.disabled = true;
   } else if (requiredClue && !st.verifiedClues.includes(requiredClue.id)) {

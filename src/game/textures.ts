@@ -739,3 +739,200 @@ export function createUNHallFloorTexture(): THREE.CanvasTexture {
     4
   );
 }
+
+// ==================== UNIT 1: JOURNEY & KUNG FU MOUNTAIN DOJO ====================
+export function createDojoWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(0, 0, w, h);
+      // Shoji lattice grid
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 10;
+      for (let x = 0; x <= w; x += 128) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 5;
+      for (let y = 0; y <= h; y += 84) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      // Red vermilion timber base & gold trim
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(0, h - 96, w, 96);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(0, h - 102, w, 8);
+    },
+    2,
+    1
+  );
+}
+
+export function createDojoFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 128) {
+        for (let x = 0; x < w; x += 128) {
+          ctx.fillStyle = (x + y) % 256 === 0 ? '#526074' : '#3e4c5e';
+          ctx.fillRect(x + 3, y + 3, 122, 122);
+        }
+      }
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 2: TRADITIONAL FESTIVAL LANTERN COURTYARD ====================
+export function createFestivalWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#31102f');
+      g.addColorStop(1, '#581c3a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Ornate gold window lattice & lantern glow
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(24, 34, 210, 290);
+      ctx.strokeRect(278, 34, 210, 290);
+      ctx.beginPath();
+      ctx.arc(129, 179, 72, 0, Math.PI * 2);
+      ctx.arc(383, 179, 72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(0, h - 86, w, 86);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(0, h - 92, w, 6);
+    },
+    2,
+    1
+  );
+}
+
+export function createFestivalFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#4c2620';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        for (let x = 0; x < w; x += 64) {
+          ctx.fillStyle = (x + y) % 128 === 0 ? '#5c2f27' : '#43201b';
+          ctx.fillRect(x + 2, y + 2, 60, 60);
+        }
+      }
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 3: FOREST ECO CAMP & SORTING BASE ====================
+export function createCampWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 44) {
+        ctx.fillStyle = y % 88 === 0 ? '#166534' : '#155e31';
+        ctx.fillRect(0, y, w, 41);
+      }
+      // Fresh sky-blue & yellow eco-stripe
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, h - 108, w, 14);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(0, h - 94, w, 8);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(0, h - 86, w, 86);
+    },
+    2,
+    1
+  );
+}
+
+export function createCampFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#6b4c30';
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 64) {
+        ctx.fillStyle = x % 128 === 0 ? '#785535' : '#63452a';
+        ctx.fillRect(x, 0, 61, h);
+      }
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+      ctx.fillRect(0, 0, w, 18);
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 7: OLYMPIC SPORTS ARENA ====================
+export function createArenaWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0f172a');
+      g.addColorStop(0.6, '#1e3a8a');
+      g.addColorStop(1, '#1d4ed8');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Dynamic diagonal Olympic stadium light stripes
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      for (let x = -128; x < w + 128; x += 96) {
+        ctx.fillRect(x, 0, 28, h);
+      }
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, h - 92, w, 10);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, h - 82, w, 82);
+    },
+    2,
+    1
+  );
+}
+
+export function createArenaFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0284c7';
+      for (let y = 0; y < h; y += 64) {
+        if (y % 128 === 0) ctx.fillRect(0, y, w, 64);
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+    },
+    4,
+    4
+  );
+}

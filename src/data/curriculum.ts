@@ -1,9 +1,14 @@
 // Central Primary School English Curriculum Registry
-// Plug in future units (G3–G6) simply by adding a CurriculumUnitDef to ALL_UNITS!
+// Full 2025/2026 Revised Beijing Edition Grade 5 Book 1 (All 6 content units, 166 official words!)
+// Plug in future grades/units simply by adding a CurriculumUnitDef to ALL_UNITS!
 
 import type { CurriculumUnitDef, EscapeLevelDef, LevelClueDef, LevelId, UnitId, UnitWord } from './types.js';
+import { UNIT1_DEF } from './unit1.js';
+import { UNIT2_DEF } from './unit2.js';
+import { UNIT3_DEF } from './unit3.js';
 import { UNIT5_DEF } from './unit5.js';
 import { UNIT6_DEF } from './unit6.js';
+import { UNIT7_DEF } from './unit7.js';
 
 export type {
   CurriculumUnitDef,
@@ -19,7 +24,14 @@ export type {
   UnitWord
 } from './types.js';
 
-export const ALL_UNITS: CurriculumUnitDef[] = [UNIT5_DEF, UNIT6_DEF];
+export const ALL_UNITS: CurriculumUnitDef[] = [
+  UNIT1_DEF,
+  UNIT2_DEF,
+  UNIT3_DEF,
+  UNIT5_DEF,
+  UNIT6_DEF,
+  UNIT7_DEF
+];
 
 export const ALL_WORDS: UnitWord[] = ALL_UNITS.flatMap((u) => u.words);
 

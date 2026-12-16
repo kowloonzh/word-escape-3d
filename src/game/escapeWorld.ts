@@ -16,12 +16,20 @@ import { sfx } from './sfx.js';
 import {
   createAirportFloorTexture,
   createAirportWallTexture,
+  createArenaFloorTexture,
+  createArenaWallTexture,
   createBambooCabinWallTexture,
   createBambooFloorTexture,
   createBigBenFloorTexture,
   createBigBenWallTexture,
+  createCampFloorTexture,
+  createCampWallTexture,
   createChengduPosterTexture,
   createConcreteWallTexture,
+  createDojoFloorTexture,
+  createDojoWallTexture,
+  createFestivalFloorTexture,
+  createFestivalWallTexture,
   createFloorTexture,
   createMuseumFloorTexture,
   createMuseumWallTexture,
@@ -201,6 +209,90 @@ export const SCENE_THEMES: Record<SceneKey, SceneThemeDef> = {
     corrLightColor: '#38bdf8',
     doorColor: '#0284c7',
     showGlassPane: true
+  },
+  // ===== UNIT 1: JOURNEY & KUNG FU DOJO (targets mode) =====
+  g5a_u1_1: {
+    unitId: 'g5a_u1', levelId: 1, sceneNameZh: '西游山门演武场 + 藏经石室', sceneNameEn: 'Journey Dojo + Scroll Vault',
+    room2Name: 'SCROLL VAULT', consoleName: 'Rune Targets', bgColor: '#1f100b', fogColor: '#1f100b',
+    ceilingColor: '#451a03', barColor: '#b45309', cellLightColor: '#fef3c7', room2LightColor: '#fde047', corrLightColor: '#fb923c', doorColor: '#7f1d1d', showGlassPane: false
+  },
+  g5a_u1_2: {
+    unitId: 'g5a_u1', levelId: 2, sceneNameZh: '国风魔法教室 + 书法秘阁', sceneNameEn: 'Magic Classroom + Ink Hall',
+    room2Name: 'INK HALL', consoleName: 'Rune Targets', bgColor: '#1a1625', fogColor: '#1a1625',
+    ceilingColor: '#3b1d14', barColor: '#ca8a04', cellLightColor: '#fffbeb', room2LightColor: '#bae6fd', corrLightColor: '#fbbf24', doorColor: '#991b1b', showGlassPane: false
+  },
+  g5a_u1_3: {
+    unitId: 'g5a_u1', levelId: 3, sceneNameZh: '青山画院凉亭 + 云顶观画室', sceneNameEn: 'Green Hill Studio + Cloud Deck',
+    room2Name: 'CLOUD DECK', consoleName: 'Rune Targets', bgColor: '#112622', fogColor: '#112622',
+    ceilingColor: '#3f2e18', barColor: '#15803d', cellLightColor: '#fef9c3', room2LightColor: '#86efac', corrLightColor: '#38bdf8', doorColor: '#166534', showGlassPane: false
+  },
+  g5a_u1_4: {
+    unitId: 'g5a_u1', levelId: 4, sceneNameZh: '中华功夫大殿 + 汉字篆刻阁', sceneNameEn: 'Kung Fu Hall + Character Vault',
+    room2Name: 'CHARACTER VAULT', consoleName: 'Rune Targets', bgColor: '#260d0d', fogColor: '#260d0d',
+    ceilingColor: '#450a0a', barColor: '#f59e0b', cellLightColor: '#fde68a', room2LightColor: '#fca5a5', corrLightColor: '#f59e0b', doorColor: '#991b1b', showGlassPane: false
+  },
+  // ===== UNIT 2: TRADITIONAL FESTIVALS COURTYARD (lanterns mode) =====
+  g5a_u2_1: {
+    unitId: 'g5a_u2', levelId: 1, sceneNameZh: '中秋月影庭院 + 桂花赏月阁', sceneNameEn: 'Mid-Autumn Court + Moon Pavilion',
+    room2Name: 'MOON PAVILION', consoleName: 'Sky Lantern Wheel', bgColor: '#160b24', fogColor: '#160b24',
+    ceilingColor: '#2e1065', barColor: '#f59e0b', cellLightColor: '#fef08a', room2LightColor: '#fde68a', corrLightColor: '#c084fc', doorColor: '#881337', showGlassPane: false
+  },
+  g5a_u2_2: {
+    unitId: 'g5a_u2', levelId: 2, sceneNameZh: '重阳登高菊院 + 敬老茶室', sceneNameEn: 'Double Ninth Yard + Tea Room',
+    room2Name: 'TEA ROOM', consoleName: 'Sky Lantern Wheel', bgColor: '#21130d', fogColor: '#21130d',
+    ceilingColor: '#451a03', barColor: '#d97706', cellLightColor: '#fef3c7', room2LightColor: '#fcd34d', corrLightColor: '#fb923c', doorColor: '#9a3412', showGlassPane: false
+  },
+  g5a_u2_3: {
+    unitId: 'g5a_u2', levelId: 3, sceneNameZh: '清明春雨长廊 + 江南青团坊', sceneNameEn: 'Spring Rain Hall + Rice Ball Room',
+    room2Name: 'SPRING HALL', consoleName: 'Sky Lantern Wheel', bgColor: '#0d2224', fogColor: '#0d2224',
+    ceilingColor: '#134e4a', barColor: '#34d399', cellLightColor: '#d1fae5', room2LightColor: '#6ee7b7', corrLightColor: '#2dd4bf', doorColor: '#0f766e', showGlassPane: true
+  },
+  g5a_u2_4: {
+    unitId: 'g5a_u2', levelId: 4, sceneNameZh: '二十四节气殿 + 丰收粮仓阁', sceneNameEn: 'Solar Terms Hall + Harvest Loft',
+    room2Name: 'HARVEST LOFT', consoleName: 'Sky Lantern Wheel', bgColor: '#1c1509', fogColor: '#1c1509',
+    ceilingColor: '#422006', barColor: '#eab308', cellLightColor: '#fef9c3', room2LightColor: '#fde047', corrLightColor: '#facc15', doorColor: '#854d0e', showGlassPane: false
+  },
+  // ===== UNIT 3: FOREST ECO CAMP & SORTING BASE (sorting mode) =====
+  g5a_u3_1: {
+    unitId: 'g5a_u3', levelId: 1, sceneNameZh: '森林露营木屋 + 蔬菜储藏室', sceneNameEn: 'Forest Camp + Veggie Room',
+    room2Name: 'VEGGIE ROOM', consoleName: 'Eco Sorting Bins', bgColor: '#0b2215', fogColor: '#0b2215',
+    ceilingColor: '#14532d', barColor: '#4ade80', cellLightColor: '#ecfdf5', room2LightColor: '#bbf7d0', corrLightColor: '#34d399', doorColor: '#166534', showGlassPane: false
+  },
+  g5a_u3_2: {
+    unitId: 'g5a_u3', levelId: 2, sceneNameZh: '阳光家庭厨房 + 整洁收纳间', sceneNameEn: 'Family Kitchen + Tidy Room',
+    room2Name: 'TIDY ROOM', consoleName: 'Eco Sorting Bins', bgColor: '#122620', fogColor: '#122620',
+    ceilingColor: '#166534', barColor: '#38bdf8', cellLightColor: '#fef9c3', room2LightColor: '#bae6fd', corrLightColor: '#38bdf8', doorColor: '#0e7490', showGlassPane: true
+  },
+  g5a_u3_3: {
+    unitId: 'g5a_u3', levelId: 3, sceneNameZh: '社区志愿大厅 + 环保海报墙室', sceneNameEn: 'Helper Center + Poster Hall',
+    room2Name: 'POSTER HALL', consoleName: 'Eco Sorting Bins', bgColor: '#0d241c', fogColor: '#0d241c',
+    ceilingColor: '#155e31', barColor: '#22c55e', cellLightColor: '#f0fdf4', room2LightColor: '#fde68a', corrLightColor: '#4ade80', doorColor: '#15803d', showGlassPane: false
+  },
+  g5a_u3_4: {
+    unitId: 'g5a_u3', levelId: 4, sceneNameZh: '未来环保分拣站 + 绿色能源室', sceneNameEn: 'Eco Station + Green Vault',
+    room2Name: 'GREEN VAULT', consoleName: 'Eco Sorting Bins', bgColor: '#072227', fogColor: '#072227',
+    ceilingColor: '#0f766e', barColor: '#2dd4bf', cellLightColor: '#ecfeff', room2LightColor: '#86efac', corrLightColor: '#22d3ee', doorColor: '#047857', showGlassPane: true
+  },
+  // ===== UNIT 7: OLYMPIC SPORTS ARENA (sports mode) =====
+  g5a_u7_1: {
+    unitId: 'g5a_u7', levelId: 1, sceneNameZh: '羽球竞技主馆 + 冠军装备室', sceneNameEn: 'Badminton Arena + Gear Room',
+    room2Name: 'GEAR ROOM', consoleName: 'Olympic Goal', bgColor: '#081a38', fogColor: '#081a38',
+    ceilingColor: '#1e3a8a', barColor: '#38bdf8', cellLightColor: '#f0f9ff', room2LightColor: '#fde047', corrLightColor: '#38bdf8', doorColor: '#1d4ed8', showGlassPane: true
+  },
+  g5a_u7_2: {
+    unitId: 'g5a_u7', levelId: 2, sceneNameZh: '网球橄榄球场 + 战术分析室', sceneNameEn: 'Tennis Court + Team Room',
+    room2Name: 'TEAM ROOM', consoleName: 'Olympic Goal', bgColor: '#0a261c', fogColor: '#0a261c',
+    ceilingColor: '#14532d', barColor: '#4ade80', cellLightColor: '#f0fdf4', room2LightColor: '#86efac', corrLightColor: '#22c55e', doorColor: '#15803d', showGlassPane: true
+  },
+  g5a_u7_3: {
+    unitId: 'g5a_u7', levelId: 3, sceneNameZh: '冬奥冰雪冰球馆 + 滑雪休息厅', sceneNameEn: 'Winter Ice Rink + Ski Lounge',
+    room2Name: 'SKI LOUNGE', consoleName: 'Olympic Goal', bgColor: '#072038', fogColor: '#072038',
+    ceilingColor: '#0c4a6e', barColor: '#7dd3fc', cellLightColor: '#e0f2fe', room2LightColor: '#bae6fd', corrLightColor: '#67e8f9', doorColor: '#0369a1', showGlassPane: true
+  },
+  g5a_u7_4: {
+    unitId: 'g5a_u7', levelId: 4, sceneNameZh: '奥运五环决赛殿 + 金牌荣耀厅', sceneNameEn: 'Olympic Finals + Gold Hall',
+    room2Name: 'GOLD HALL', consoleName: 'Olympic Goal', bgColor: '#1b1408', fogColor: '#1b1408',
+    ceilingColor: '#451a03', barColor: '#fbbf24', cellLightColor: '#fef9c3', room2LightColor: '#fde047', corrLightColor: '#fbbf24', doorColor: '#b45309', showGlassPane: true
   }
 };
 
@@ -390,13 +482,25 @@ export class EscapeWorld3D {
   private room2DoorSignUnlocked = false;
   private room2PropGroups = new Map<LevelId, THREE.Group>();
 
-  // Unit 6 Bespoke 3D Landmark Repair Consoles (World Map / Paris Tower / Big Ben Gears / UN Console)
+  // Unit 6 Bespoke 3D Landmark Repair Consoles + 4 Brand-New Non-Repeating Unit Modes (U1/U2/U3/U7)!
   private consoleRoot = new THREE.Group();
   private consoleHitCylinder!: THREE.Mesh;
   private consoleGroups = new Map<LevelId, THREE.Group>();
   private consoleSpinners: THREE.Object3D[] = [];
   private consolePillars: THREE.Mesh[] = [];
   private consoleExitRing!: THREE.Mesh;
+
+  private targetsRoot = new THREE.Group();
+  private targetOrbs: THREE.Mesh[] = [];
+  private lanternsRoot = new THREE.Group();
+  private solarWheel!: THREE.Object3D;
+  private skyLanterns: THREE.Group[] = [];
+  private sortingRoot = new THREE.Group();
+  private ecoBagMesh!: THREE.Mesh;
+  private ecoBarFill!: THREE.Mesh;
+  private sportsRoot = new THREE.Group();
+  private sportsBullseye!: THREE.Object3D;
+  private olympicRings: THREE.Mesh[] = [];
 
   // Patrol Guard Robot outside bars (calm, kid-friendly timing!)
   private guardGroup = new THREE.Group();
@@ -530,6 +634,15 @@ export class EscapeWorld3D {
   }
 
   private buildEnvironment(): void {
+    const dojoW = createDojoWallTexture();
+    const dojoF = createDojoFloorTexture();
+    const festW = createFestivalWallTexture();
+    const festF = createFestivalFloorTexture();
+    const campW = createCampWallTexture();
+    const campF = createCampFloorTexture();
+    const arenaW = createArenaWallTexture();
+    const arenaF = createArenaFloorTexture();
+
     this.themeWallTextures = {
       g5a_u5_1: createConcreteWallTexture(),
       g5a_u5_2: createAirportWallTexture(),
@@ -538,7 +651,11 @@ export class EscapeWorld3D {
       g5a_u6_1: createObservatoryWallTexture(),
       g5a_u6_2: createParisWallTexture(),
       g5a_u6_3: createBigBenWallTexture(),
-      g5a_u6_4: createUNHallWallTexture()
+      g5a_u6_4: createUNHallWallTexture(),
+      g5a_u1_1: dojoW, g5a_u1_2: dojoW, g5a_u1_3: dojoW, g5a_u1_4: dojoW,
+      g5a_u2_1: festW, g5a_u2_2: festW, g5a_u2_3: festW, g5a_u2_4: festW,
+      g5a_u3_1: campW, g5a_u3_2: campW, g5a_u3_3: campW, g5a_u3_4: campW,
+      g5a_u7_1: arenaW, g5a_u7_2: arenaW, g5a_u7_3: arenaW, g5a_u7_4: arenaW
     };
     this.themeFloorTextures = {
       g5a_u5_1: createFloorTexture(),
@@ -548,7 +665,11 @@ export class EscapeWorld3D {
       g5a_u6_1: createObservatoryFloorTexture(),
       g5a_u6_2: createParisFloorTexture(),
       g5a_u6_3: createBigBenFloorTexture(),
-      g5a_u6_4: createUNHallFloorTexture()
+      g5a_u6_4: createUNHallFloorTexture(),
+      g5a_u1_1: dojoF, g5a_u1_2: dojoF, g5a_u1_3: dojoF, g5a_u1_4: dojoF,
+      g5a_u2_1: festF, g5a_u2_2: festF, g5a_u2_3: festF, g5a_u2_4: festF,
+      g5a_u3_1: campF, g5a_u3_2: campF, g5a_u3_3: campF, g5a_u3_4: campF,
+      g5a_u7_1: arenaF, g5a_u7_2: arenaF, g5a_u7_3: arenaF, g5a_u7_4: arenaF
     };
     const woodTex = createWoodTexture();
     const rugTex = createPandaRugTexture();
@@ -933,8 +1054,8 @@ export class EscapeWorld3D {
         const unit = getUnitDef(this.state.unitId);
         const tools = unit.tools;
         const theme = getSceneTheme(this.state.unitId, this.state.levelId);
-        const isConsole = this.state.mode === 'console';
-        if (!isConsole && !this.state.rugOpen) return null;
+        const isCenterProp = this.state.mode !== 'tunnel';
+        if (!isCenterProp && !this.state.rugOpen) return null;
         const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
         if (this.state.tunnelPercent >= 100) {
           if (this.state.verifiedClues.length < levelClues.length) {
@@ -957,9 +1078,14 @@ export class EscapeWorld3D {
         if (this.state.toolLevel < neededTool) {
           return `➡️ Tool Desk: Free ${tools[neededTool].name}!`;
         }
-        return isConsole
-          ? `⚙️ [Click] FIX ${theme.consoleName || 'CONSOLE'} (${Math.floor(this.state.tunnelPercent)}%)`
-          : `⛏️ [Click] DIG! (${Math.floor(this.state.tunnelPercent)}%)`;
+        const pct = Math.floor(this.state.tunnelPercent);
+        if (this.state.mode === 'targets') return `⚡ [Click] STRIKE RUNES! (${pct}%)`;
+        if (this.state.mode === 'lanterns') return `🏮 [Click] LIGHT LANTERN! (${pct}%)`;
+        if (this.state.mode === 'sorting') return `♻️ [Click] SORT BAG! (${pct}%)`;
+        if (this.state.mode === 'sports') return `🏅 [Click] SHOOT GOAL! (${pct}%)`;
+        return this.state.mode === 'console'
+          ? `⚙️ [Click] FIX ${theme.consoleName || 'CONSOLE'} (${pct}%)`
+          : `⛏️ [Click] DIG! (${pct}%)`;
       }
     });
 
@@ -978,7 +1104,7 @@ export class EscapeWorld3D {
       hitMeshes: [rugMesh],
       outline: rugOutline,
       getPrompt: () => {
-        if (this.state.mode === 'console') return null;
+        if (this.state.mode !== 'tunnel') return null;
         return this.state.rugOpen ? '🧶 [R] Hide Rug' : '🧶 [R] Open Rug';
       }
     });
@@ -1235,6 +1361,158 @@ export class EscapeWorld3D {
     this.consoleRoot.add(c4);
     this.consoleGroups.set(4, c4);
 
+    // ===== UNIT 1 (targets): Floating Glowing Journey/Kung Fu Rune Targets =====
+    const altarBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.78, 0.24, 16),
+      new THREE.MeshStandardMaterial({ color: '#7f1d1d', roughness: 0.65 })
+    );
+    altarBase.position.y = 0.12;
+    const altarRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.04, 8, 24), brassMat);
+    altarRing.rotation.x = Math.PI / 2;
+    altarRing.position.y = 0.26;
+    this.targetsRoot.add(altarBase, altarRing);
+    const orbColors = ['#fbbf24', '#4ade80', '#f97316'];
+    for (let i = 0; i < 3; i++) {
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.22, 0),
+        new THREE.MeshStandardMaterial({
+          color: orbColors[i],
+          emissive: orbColors[i],
+          emissiveIntensity: 0.55,
+          metalness: 0.4,
+          roughness: 0.2
+        })
+      );
+      orb.position.set((i - 1) * 0.46, 1.15 + (i === 1 ? 0.28 : 0), 0);
+      this.targetOrbs.push(orb);
+      this.targetsRoot.add(orb);
+    }
+    this.targetsRoot.visible = false;
+    this.consoleRoot.add(this.targetsRoot);
+
+    // ===== UNIT 2 (lanterns): Rotating Solar-Term Wheel + Rising Sky Lanterns =====
+    const wheelStand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.42, 0.68, 12),
+      new THREE.MeshStandardMaterial({ color: '#581c3a', roughness: 0.6 })
+    );
+    wheelStand.position.y = 0.34;
+    const wheelDisc = new THREE.Group();
+    wheelDisc.position.y = 0.72;
+    const discBody = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.09, 24), brassMat);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 24), cyanGlow);
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.position.y = 0.06;
+    wheelDisc.add(discBody, innerRing);
+    this.solarWheel = wheelDisc;
+    this.lanternsRoot.add(wheelStand, wheelDisc);
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.75,
+      roughness: 0.35
+    });
+    for (let i = 0; i < 4; i++) {
+      const lg = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.28, 10), lanternMat);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.05, 10), brassMat);
+      cap.position.y = 0.16;
+      lg.add(body, cap);
+      const ang = (i * Math.PI) / 2;
+      lg.position.set(Math.cos(ang) * 0.44, 1.0, Math.sin(ang) * 0.44);
+      this.skyLanterns.push(lg);
+      this.lanternsRoot.add(lg);
+    }
+    this.lanternsRoot.visible = false;
+    this.consoleRoot.add(this.lanternsRoot);
+
+    // ===== UNIT 3 (sorting): 3-Color Recycling Bins + Hopping Eco Bag =====
+    const deck3 = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.12, 0.72),
+      new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.75 })
+    );
+    deck3.position.y = 0.06;
+    this.sortingRoot.add(deck3);
+    const binDefs: Array<[number, string]> = [
+      [-0.44, '#0284c7'],
+      [0, '#dc2626'],
+      [0.44, '#16a34a']
+    ];
+    for (const [bx, col] of binDefs) {
+      const bin = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, 0.62, 0.38),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 })
+      );
+      bin.position.set(bx, 0.43, 0);
+      const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.07, 0.42),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
+      );
+      lid.position.set(bx, 0.76, 0);
+      this.sortingRoot.add(bin, lid);
+    }
+    this.ecoBagMesh = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.15, 0),
+      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#ca8a04', emissiveIntensity: 0.55 })
+    );
+    this.ecoBagMesh.position.set(0, 1.25, 0);
+    this.ecoBarFill = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 0.12, 0.08),
+      new THREE.MeshBasicMaterial({ color: '#4ade80' })
+    );
+    this.ecoBarFill.position.set(0, 1.56, -0.26);
+    this.sortingRoot.add(this.ecoBagMesh, this.ecoBarFill);
+    this.sortingRoot.visible = false;
+    this.consoleRoot.add(this.sortingRoot);
+
+    // ===== UNIT 7 (sports): Olympic Goal + Moving Bullseye + 5 Olympic Rings! =====
+    const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', metalness: 0.35, roughness: 0.3 });
+    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.48, 10), whiteMat);
+    postL.position.set(-0.68, 0.74, -0.18);
+    const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.48, 10), whiteMat);
+    postR.position.set(0.68, 0.74, -0.18);
+    const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.42, 10), whiteMat);
+    crossbar.rotation.z = Math.PI / 2;
+    crossbar.position.set(0, 1.48, -0.18);
+    const netPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.32, 1.4),
+      new THREE.MeshBasicMaterial({ color: '#bae6fd', transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    netPlane.position.set(0, 0.74, -0.22);
+    const bullseyeGroup = new THREE.Group();
+    const bOuter = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 0.06, 20),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.5 })
+    );
+    bOuter.rotation.x = Math.PI / 2;
+    const bCenter = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#eab308', emissiveIntensity: 0.7 })
+    );
+    bCenter.rotation.x = Math.PI / 2;
+    bullseyeGroup.add(bOuter, bCenter);
+    bullseyeGroup.position.set(0, 0.96, -0.05);
+    this.sportsBullseye = bullseyeGroup;
+    this.sportsRoot.add(postL, postR, crossbar, netPlane, bullseyeGroup);
+
+    const ringSpecs: Array<[number, number, string]> = [
+      [-0.44, 1.84, '#0284c7'],
+      [0, 1.84, '#e2e8f0'],
+      [0.44, 1.84, '#ef4444'],
+      [-0.22, 1.66, '#facc15'],
+      [0.22, 1.66, '#22c55e']
+    ];
+    for (const [rx, ry, rcol] of ringSpecs) {
+      const rMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(0.15, 0.025, 8, 22),
+        new THREE.MeshStandardMaterial({ color: rcol, emissive: rcol, emissiveIntensity: 0.15, roughness: 0.3 })
+      );
+      rMesh.position.set(rx, ry, -0.16);
+      this.olympicRings.push(rMesh);
+      this.sportsRoot.add(rMesh);
+    }
+    this.sportsRoot.visible = false;
+    this.consoleRoot.add(this.sportsRoot);
+
     this.scene.add(this.consoleRoot);
   }
 
@@ -1308,8 +1586,8 @@ export class EscapeWorld3D {
     const mat = this.room2DoorSign.material as THREE.MeshStandardMaterial;
     if (mat.map) mat.map.dispose();
     const theme = getSceneTheme(unitId, levelId);
-    const unlockHint =
-      getUnitDef(unitId).mode === 'console' ? 'Repair Console to 50% to Open Door!' : 'Dig Tunnel to 50% to Open Door!';
+    const mode = getUnitDef(unitId).mode;
+    const unlockHint = mode === 'tunnel' ? 'Dig Tunnel to 50% to Open Door!' : 'Reach 50% to Open Door!';
     mat.map = createRoom2DoorSignTexture(theme.room2Name, unlocked, unlockHint);
     mat.needsUpdate = true;
   }
@@ -1317,7 +1595,8 @@ export class EscapeWorld3D {
   private applySceneTheme(unitId: UnitId, levelId: LevelId): void {
     const key: SceneKey = `${unitId}_${levelId}`;
     const theme = SCENE_THEMES[key];
-    const isConsole = getUnitDef(unitId).mode === 'console';
+    const mode = getUnitDef(unitId).mode;
+    const isCenterProp = mode !== 'tunnel';
     this.scene.background = new THREE.Color(theme.bgColor);
     this.scene.fog = new THREE.Fog(theme.fogColor, 9, 24);
     this.wallMat.map = this.themeWallTextures[key];
@@ -1333,12 +1612,16 @@ export class EscapeWorld3D {
     this.corrLight2.color.set(theme.corrLightColor);
     this.airportGlassPane.visible = theme.showGlassPane;
 
-    this.rugGroup.visible = !isConsole;
-    this.consoleRoot.visible = isConsole;
-    this.consoleHitCylinder.visible = isConsole;
+    this.rugGroup.visible = !isCenterProp;
+    this.consoleRoot.visible = isCenterProp;
+    this.consoleHitCylinder.visible = isCenterProp;
     for (const [lid, grp] of this.consoleGroups.entries()) {
-      grp.visible = isConsole && lid === levelId;
+      grp.visible = mode === 'console' && lid === levelId;
     }
+    this.targetsRoot.visible = mode === 'targets';
+    this.lanternsRoot.visible = mode === 'lanterns';
+    this.sortingRoot.visible = mode === 'sorting';
+    this.sportsRoot.visible = mode === 'sports';
 
     for (const [lid, grp] of this.room2PropGroups.entries()) {
       grp.visible = lid === levelId;
@@ -1707,7 +1990,7 @@ export class EscapeWorld3D {
       tunnelPercent: 0,
       toolLevel: 0,
       toolStowed: false,
-      rugOpen: unit.mode === 'console',
+      rugOpen: unit.mode !== 'tunnel',
       safeCracked: false,
       hasFlightPass: false,
       guardStatus: 'safe',
@@ -1766,13 +2049,13 @@ export class EscapeWorld3D {
 
   private refreshTunnelVisuals(): void {
     const pct = this.state.tunnelPercent;
-    const isConsole = this.state.mode === 'console';
+    const isCenterProp = this.state.mode !== 'tunnel';
     const readyExit =
       pct >= 100 &&
       this.state.hasFlightPass &&
       this.state.verifiedClues.length >= getLevelClues(this.state.unitId, this.state.levelId).length;
 
-    if (isConsole) {
+    if (isCenterProp) {
       this.holeMesh.visible = false;
       this.holeRimMesh.visible = false;
       this.holeHitCylinder.visible = false;
@@ -1799,7 +2082,7 @@ export class EscapeWorld3D {
   }
 
   public toggleRugQuick(): void {
-    if (this.state.screen !== 'playing' || this.state.mode === 'console') return;
+    if (this.state.screen !== 'playing' || this.state.mode !== 'tunnel') return;
     if (this.playerPos.distanceTo(new THREE.Vector3(0, 1.62, 0)) > 2.95) {
       this.showToast('Walk closer to the Panda Rug first!', '#fbbf24', 1.8);
       return;
@@ -1834,7 +2117,7 @@ export class EscapeWorld3D {
     const unit = getUnitDef(this.state.unitId);
     const tools = unit.tools;
     const theme = getSceneTheme(this.state.unitId, this.state.levelId);
-    const isConsole = this.state.mode === 'console';
+    const isConsole = this.state.mode !== 'tunnel';
 
     if (target === 'bed') {
       if (this.state.toolLevel === 0) {
@@ -1951,7 +2234,7 @@ export class EscapeWorld3D {
   private performDig(): void {
     const unit = getUnitDef(this.state.unitId);
     const tools = unit.tools;
-    const isConsole = this.state.mode === 'console';
+    const isConsole = this.state.mode !== 'tunnel';
     const lv = getUnitLevelDef(this.state.unitId, this.state.levelId);
     const prevPercent = this.state.tunnelPercent;
     const layer = Math.min(3, Math.floor(prevPercent / 25));
@@ -2119,7 +2402,7 @@ export class EscapeWorld3D {
     sfx.playUpgrade();
     const unit = getUnitDef(this.state.unitId);
     const tools = unit.tools;
-    const isConsole = this.state.mode === 'console';
+    const isConsole = this.state.mode !== 'tunnel';
     if (rewardType === 'clue_verify' && clueId) {
       const levelClues = getLevelClues(this.state.unitId, this.state.levelId);
       if (!this.state.verifiedClues.includes(clueId)) {
@@ -2252,16 +2535,53 @@ export class EscapeWorld3D {
     }
 
     this.traderMesh.position.y = Math.sin(performance.now() * 0.003) * 0.04;
+    const nowT = performance.now() * 0.001;
+    const prog = this.state.tunnelPercent / 100;
     if (this.state.mode === 'console') {
-      const spinMult = 0.55 + (this.state.tunnelPercent / 100) * 2.4;
+      const spinMult = 0.55 + prog * 2.4;
       this.consoleSpinners.forEach((obj, idx) => {
         obj.rotation.y += dt * (idx % 2 === 0 ? 1 : -1.25) * spinMult;
         if (this.state.levelId === 3) obj.rotation.z += dt * (idx % 2 === 0 ? 1.1 : -1.4) * spinMult;
       });
-      const rise = 0.72 + (this.state.tunnelPercent / 100) * 0.42;
-      for (const pil of this.consolePillars) {
-        pil.position.y = rise;
+      const rise = 0.72 + prog * 0.42;
+      for (const pil of this.consolePillars) pil.position.y = rise;
+    } else if (this.state.mode === 'targets') {
+      const spd = 1.1 + prog * 2.0;
+      this.targetOrbs.forEach((orb, i) => {
+        const ang = nowT * spd + (i * Math.PI * 2) / 3;
+        orb.position.x = Math.cos(ang) * 0.48;
+        orb.position.z = Math.sin(ang) * 0.36;
+        orb.position.y = 1.16 + Math.sin(nowT * 2.4 + i * 2.1) * 0.22;
+        orb.rotation.y += dt * 2.2;
+        orb.rotation.x += dt * 1.4;
+      });
+    } else if (this.state.mode === 'lanterns') {
+      if (this.solarWheel) this.solarWheel.rotation.y += dt * (0.45 + prog * 1.4);
+      this.skyLanterns.forEach((lg, i) => {
+        const active = this.state.tunnelPercent >= (i + 1) * 25;
+        const targetY = active ? 2.15 + Math.sin(nowT * 1.4 + i) * 0.14 : 1.0 + prog * 0.55 + Math.sin(nowT * 1.8 + i) * 0.06;
+        lg.position.y += (targetY - lg.position.y) * Math.min(1, dt * 3.0);
+        lg.rotation.y = Math.sin(nowT + i) * 0.3;
+      });
+    } else if (this.state.mode === 'sorting') {
+      if (this.ecoBagMesh) {
+        const binX = [-0.44, 0, 0.44][Math.floor(nowT * 0.8) % 3];
+        this.ecoBagMesh.position.x += (binX - this.ecoBagMesh.position.x) * Math.min(1, dt * 5);
+        this.ecoBagMesh.position.y = 1.18 + Math.abs(Math.sin(nowT * 3.4)) * 0.26;
+        this.ecoBagMesh.rotation.y += dt * 2.4;
       }
+      if (this.ecoBarFill) {
+        this.ecoBarFill.scale.x = Math.max(0.08, prog);
+      }
+    } else if (this.state.mode === 'sports') {
+      if (this.sportsBullseye) {
+        this.sportsBullseye.position.x = Math.sin(nowT * (1.5 + prog * 1.2)) * 0.42;
+      }
+      this.olympicRings.forEach((r, idx) => {
+        const mat = r.material as THREE.MeshStandardMaterial;
+        const lit = this.state.tunnelPercent >= (idx + 1) * 20;
+        mat.emissiveIntensity = lit ? 0.95 : 0.12;
+      });
     }
     this.updateGoalBeacon();
 
@@ -2336,7 +2656,7 @@ export class EscapeWorld3D {
       for (const box of OBSTACLE_BOXES) {
         resolveCircleAABB(this.playerPos, 0.34, box);
       }
-      if (this.state.mode === 'console') {
+      if (this.state.mode !== 'tunnel') {
         resolveCircleAABB(this.playerPos, 0.34, CONSOLE_BOX);
       }
       if (room2Open) {
@@ -2535,8 +2855,8 @@ export class EscapeWorld3D {
       picked = this.pickInteractableFromNdc(new THREE.Vector2(0, 0));
     }
 
-    // Proximity convenience: if standing right next to the open tunnel / landmark console and nothing else is targeted!
-    if (!picked && (this.state.mode === 'console' || this.state.rugOpen)) {
+    // Proximity convenience: if standing right next to the open tunnel / center activity!
+    if (!picked && (this.state.mode !== 'tunnel' || this.state.rugOpen)) {
       const distToHole = Math.hypot(this.playerPos.x - 0, this.playerPos.z - -0.15);
       if (distToHole < 1.95) {
         const tunnelItem = this.interactables.find((i) => i.id === 'tunnel');
@@ -2621,11 +2941,11 @@ export class EscapeWorld3D {
       }
       this.goalBeaconMat.color.set('#fde047');
     } else if (st.tunnelPercent >= 100 && st.hasFlightPass) {
-      this.goalBeacon.position.set(0, st.mode === 'console' ? 2.15 + bob : 1.32 + bob, -0.15);
+      this.goalBeacon.position.set(0, st.mode !== 'tunnel' ? 2.15 + bob : 1.32 + bob, -0.15);
       this.goalBeaconMat.color.set('#4ade80');
     } else {
-      this.goalBeacon.position.set(0, st.mode === 'console' ? 2.05 + bob : 0.95 + bob, -0.15);
-      this.goalBeaconMat.color.set(st.mode === 'console' || st.rugOpen ? '#fde047' : '#38bdf8');
+      this.goalBeacon.position.set(0, st.mode !== 'tunnel' ? 2.05 + bob : 0.95 + bob, -0.15);
+      this.goalBeaconMat.color.set(st.mode !== 'tunnel' || st.rugOpen ? '#fde047' : '#38bdf8');
     }
   }
 
