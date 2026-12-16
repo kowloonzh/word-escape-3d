@@ -936,3 +936,126 @@ export function createArenaFloorTexture(): THREE.CanvasTexture {
     4
   );
 }
+
+// ==================== UNIT 4: MIDTERM STAR VAULT (REVISION I) ====================
+export function createStarVaultWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0c1445');
+      g.addColorStop(0.55, '#1e1b4b');
+      g.addColorStop(1, '#312e81');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Starry arcane library arches
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
+      ctx.lineWidth = 4;
+      for (let x = 24; x < w; x += 256) {
+        ctx.strokeRect(x, 28, 208, 340);
+      }
+      // Subtle golden constellations
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.55)';
+      const stars = [
+        [72, 92], [140, 68], [188, 128], [320, 84], [390, 118], [450, 74], [256, 178], [110, 230], [375, 244]
+      ];
+      for (const [sx, sy] of stars) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(0, h - 94, w, 7);
+      ctx.fillStyle = '#172554';
+      ctx.fillRect(0, h - 87, w, 87);
+    },
+    2,
+    1
+  );
+}
+
+export function createStarVaultFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#14193b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.25)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= w; i += 128) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(w, i);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.36)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 168, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 86, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+    4,
+    4
+  );
+}
+
+// ==================== UNIT 8: GRAND VICTORY STARGATE (REVISION II) ====================
+export function createStargateWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#09090b');
+      g.addColorStop(0.55, '#1c1917');
+      g.addColorStop(1, '#292524');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Royal obsidian & gold marble columns
+      for (let x = 0; x < w; x += 128) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+        ctx.fillRect(x + 12, 0, 20, h);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 6, 20, 116, h - 120);
+      }
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, h - 96, w, 10);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(0, h - 86, w, 86);
+    },
+    2,
+    1
+  );
+}
+
+export function createStargateFloorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 128) {
+        for (let x = 0; x < w; x += 128) {
+          ctx.fillStyle = (x + y) % 256 === 0 ? '#27272a' : '#1c1917';
+          ctx.fillRect(x + 3, y + 3, 122, 122);
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x + 3, y + 3, 122, 122);
+        }
+      }
+    },
+    4,
+    4
+  );
+}

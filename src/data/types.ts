@@ -1,19 +1,29 @@
 // Extensible Primary School English Curriculum Types (Grades 3–6, multi-unit ready!)
 
-export type UnitId = 'g5a_u1' | 'g5a_u2' | 'g5a_u3' | 'g5a_u5' | 'g5a_u6' | 'g5a_u7';
+export type UnitId =
+  | 'g5a_u1'
+  | 'g5a_u2'
+  | 'g5a_u3'
+  | 'g5a_u4'
+  | 'g5a_u5'
+  | 'g5a_u6'
+  | 'g5a_u7'
+  | 'g5a_u8';
 
 export type LevelId = 1 | 2 | 3 | 4;
 
 /**
- * 6 distinct 3D core interaction mechanics (zero repetition across units!):
- * - tunnel   (Unit 5): Lift Panda Rug & dig secret tunnel
- * - console  (Unit 6): Repair 4 bespoke 3D world landmark consoles
+ * 8 distinct 3D core interaction mechanics (zero repetition across units!):
  * - targets  (Unit 1): Strike floating glowing Journey/Kung Fu rune targets
  * - lanterns (Unit 2): Light & launch floating sky lanterns from a Solar-Term Wheel
  * - sorting  (Unit 3): Toss eco-bags into 3-color recycling bins (Recyclable/Harmful/Waste)
+ * - crystals (Unit 4): Charge 3 floating Midterm Star Crystal Towers & Celestial Compass
+ * - tunnel   (Unit 5): Lift Panda Rug & dig secret tunnel
+ * - console  (Unit 6): Repair 4 bespoke 3D world landmark consoles
  * - sports   (Unit 7): Strike moving Olympic goal target & light the 5 Olympic rings
+ * - portal   (Unit 8): Activate concentric Golden Victory Stargate & 6 Elemental Unit Gems
  */
-export type GameplayMode = 'tunnel' | 'console' | 'targets' | 'lanterns' | 'sorting' | 'sports';
+export type GameplayMode = 'tunnel' | 'console' | 'targets' | 'lanterns' | 'sorting' | 'sports' | 'crystals' | 'portal';
 
 export interface ToolDef {
   level: number;
@@ -140,6 +150,10 @@ export interface CurriculumUnitDef {
   badgeText: string;
   emoji: string;
   mode: GameplayMode;
+  /** True for textbook Revision units (e.g. Unit 4 & Unit 8) that dynamically test weak/mistake words from earlier units */
+  isRevision?: boolean;
+  /** Earlier units reviewed by this revision unit */
+  reviewSourceUnitIds?: UnitId[];
   destinationName: string;
   passName: string;
   tools: ToolDef[];

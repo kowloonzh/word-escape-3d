@@ -39,6 +39,10 @@ import {
   createParisFloorTexture,
   createParisWallTexture,
   createRoom2DoorSignTexture,
+  createStarVaultFloorTexture,
+  createStarVaultWallTexture,
+  createStargateFloorTexture,
+  createStargateWallTexture,
   createTradeDeskSignTexture,
   createTunnelDirtTexture,
   createUNHallFloorTexture,
@@ -77,7 +81,7 @@ export interface SceneThemeDef {
   showGlassPane: boolean;
 }
 
-export const SCENE_THEMES: Record<SceneKey, SceneThemeDef> = {
+export const SCENE_THEMES: Partial<Record<SceneKey, SceneThemeDef>> = {
   g5a_u5_1: {
     unitId: 'g5a_u5',
     levelId: 1,
@@ -293,11 +297,33 @@ export const SCENE_THEMES: Record<SceneKey, SceneThemeDef> = {
     unitId: 'g5a_u7', levelId: 4, sceneNameZh: '奥运五环决赛殿 + 金牌荣耀厅', sceneNameEn: 'Olympic Finals + Gold Hall',
     room2Name: 'GOLD HALL', consoleName: 'Olympic Goal', bgColor: '#1b1408', fogColor: '#1b1408',
     ceilingColor: '#451a03', barColor: '#fbbf24', cellLightColor: '#fef9c3', room2LightColor: '#fde047', corrLightColor: '#fbbf24', doorColor: '#b45309', showGlassPane: true
+  },
+  // ===== UNIT 4: MIDTERM STAR VAULT (crystals mode · Revision I) =====
+  g5a_u4_1: {
+    unitId: 'g5a_u4', levelId: 1, sceneNameZh: '期中星辰前哨密室 + 古卷星盘室', sceneNameEn: 'Midterm Star Vault + Scroll Room',
+    room2Name: 'SCROLL ROOM', consoleName: 'Star Crystals', bgColor: '#0c1033', fogColor: '#0c1033',
+    ceilingColor: '#1e1b4b', barColor: '#a78bfa', cellLightColor: '#e0e7ff', room2LightColor: '#fde047', corrLightColor: '#818cf8', doorColor: '#4338ca', showGlassPane: true
+  },
+  g5a_u4_2: {
+    unitId: 'g5a_u4', levelId: 2, sceneNameZh: '期中 Boss 星辰大殿 + 错词净化厅', sceneNameEn: 'Midterm Boss Hall + Crystal Vault',
+    room2Name: 'CRYSTAL VAULT', consoleName: 'Star Crystals', bgColor: '#130b2e', fogColor: '#130b2e',
+    ceilingColor: '#2e1065', barColor: '#c084fc', cellLightColor: '#f3e8ff', room2LightColor: '#fde047', corrLightColor: '#c084fc', doorColor: '#6b21a8', showGlassPane: true
+  },
+  // ===== UNIT 8: GRAND VICTORY STARGATE (portal mode · Revision II) =====
+  g5a_u8_1: {
+    unitId: 'g5a_u8', levelId: 1, sceneNameZh: '下半册黄金星门厅 + 宝石密藏室', sceneNameEn: 'Golden Stargate + Gem Chamber',
+    room2Name: 'GEM CHAMBER', consoleName: 'Golden Stargate', bgColor: '#141008', fogColor: '#141008',
+    ceilingColor: '#292524', barColor: '#fbbf24', cellLightColor: '#fef3c7', room2LightColor: '#fde047', corrLightColor: '#f59e0b', doorColor: '#92400e', showGlassPane: true
+  },
+  g5a_u8_2: {
+    unitId: 'g5a_u8', levelId: 2, sceneNameZh: '五上全册王者星门殿 + 冠军皇冠厅', sceneNameEn: 'Grand Final Stargate + Crown Hall',
+    room2Name: 'CROWN HALL', consoleName: 'Golden Stargate', bgColor: '#090910', fogColor: '#090910',
+    ceilingColor: '#1c1917', barColor: '#facc15', cellLightColor: '#fef9c3', room2LightColor: '#67e8f9', corrLightColor: '#fbbf24', doorColor: '#b45309', showGlassPane: true
   }
 };
 
 export function getSceneTheme(unitId: UnitId, levelId: LevelId): SceneThemeDef {
-  return SCENE_THEMES[`${unitId}_${levelId}`];
+  return SCENE_THEMES[`${unitId}_${levelId}`] || SCENE_THEMES[`${unitId}_1`] || SCENE_THEMES.g5a_u5_1!;
 }
 
 export const TUNNEL_LAYER_NAMES = ['Soft Dirt', 'Clay Layer', 'Hard Rock', 'Plane Gate'];
@@ -464,8 +490,8 @@ export class EscapeWorld3D {
   private traderMesh!: THREE.Group;
 
   // Dynamic Theme & Dual-Room Connected Architecture (Room A + Room B!)
-  private themeWallTextures!: Record<SceneKey, THREE.CanvasTexture>;
-  private themeFloorTextures!: Record<SceneKey, THREE.CanvasTexture>;
+  private themeWallTextures!: Partial<Record<SceneKey, THREE.CanvasTexture>>;
+  private themeFloorTextures!: Partial<Record<SceneKey, THREE.CanvasTexture>>;
   private wallMat!: THREE.MeshStandardMaterial;
   private floorMat!: THREE.MeshStandardMaterial;
   private ceilingMat!: THREE.MeshStandardMaterial;
@@ -501,6 +527,13 @@ export class EscapeWorld3D {
   private sportsRoot = new THREE.Group();
   private sportsBullseye!: THREE.Object3D;
   private olympicRings: THREE.Mesh[] = [];
+  private crystalsRoot = new THREE.Group();
+  private crystalTowers: THREE.Mesh[] = [];
+  private crystalCore!: THREE.Mesh;
+  private portalRoot = new THREE.Group();
+  private portalRings: THREE.Mesh[] = [];
+  private portalGems: THREE.Mesh[] = [];
+  private portalVortex!: THREE.Mesh;
 
   // Patrol Guard Robot outside bars (calm, kid-friendly timing!)
   private guardGroup = new THREE.Group();
@@ -642,6 +675,10 @@ export class EscapeWorld3D {
     const campF = createCampFloorTexture();
     const arenaW = createArenaWallTexture();
     const arenaF = createArenaFloorTexture();
+    const starW = createStarVaultWallTexture();
+    const starF = createStarVaultFloorTexture();
+    const gateW = createStargateWallTexture();
+    const gateF = createStargateFloorTexture();
 
     this.themeWallTextures = {
       g5a_u5_1: createConcreteWallTexture(),
@@ -655,7 +692,9 @@ export class EscapeWorld3D {
       g5a_u1_1: dojoW, g5a_u1_2: dojoW, g5a_u1_3: dojoW, g5a_u1_4: dojoW,
       g5a_u2_1: festW, g5a_u2_2: festW, g5a_u2_3: festW, g5a_u2_4: festW,
       g5a_u3_1: campW, g5a_u3_2: campW, g5a_u3_3: campW, g5a_u3_4: campW,
-      g5a_u7_1: arenaW, g5a_u7_2: arenaW, g5a_u7_3: arenaW, g5a_u7_4: arenaW
+      g5a_u4_1: starW, g5a_u4_2: starW,
+      g5a_u7_1: arenaW, g5a_u7_2: arenaW, g5a_u7_3: arenaW, g5a_u7_4: arenaW,
+      g5a_u8_1: gateW, g5a_u8_2: gateW
     };
     this.themeFloorTextures = {
       g5a_u5_1: createFloorTexture(),
@@ -669,7 +708,9 @@ export class EscapeWorld3D {
       g5a_u1_1: dojoF, g5a_u1_2: dojoF, g5a_u1_3: dojoF, g5a_u1_4: dojoF,
       g5a_u2_1: festF, g5a_u2_2: festF, g5a_u2_3: festF, g5a_u2_4: festF,
       g5a_u3_1: campF, g5a_u3_2: campF, g5a_u3_3: campF, g5a_u3_4: campF,
-      g5a_u7_1: arenaF, g5a_u7_2: arenaF, g5a_u7_3: arenaF, g5a_u7_4: arenaF
+      g5a_u4_1: starF, g5a_u4_2: starF,
+      g5a_u7_1: arenaF, g5a_u7_2: arenaF, g5a_u7_3: arenaF, g5a_u7_4: arenaF,
+      g5a_u8_1: gateF, g5a_u8_2: gateF
     };
     const woodTex = createWoodTexture();
     const rugTex = createPandaRugTexture();
@@ -749,7 +790,7 @@ export class EscapeWorld3D {
     this.room2DoorSign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.72, 0.44),
       new THREE.MeshStandardMaterial({
-        map: createRoom2DoorSignTexture(SCENE_THEMES.g5a_u5_1.room2Name, false),
+        map: createRoom2DoorSignTexture(getSceneTheme('g5a_u5', 1).room2Name, false),
         roughness: 0.45
       })
     );
@@ -1083,6 +1124,8 @@ export class EscapeWorld3D {
         if (this.state.mode === 'lanterns') return `🏮 [Click] LIGHT LANTERN! (${pct}%)`;
         if (this.state.mode === 'sorting') return `♻️ [Click] SORT BAG! (${pct}%)`;
         if (this.state.mode === 'sports') return `🏅 [Click] SHOOT GOAL! (${pct}%)`;
+        if (this.state.mode === 'crystals') return `🔮 [Click] CHARGE CRYSTAL! (${pct}%)`;
+        if (this.state.mode === 'portal') return `🌌 [Click] POWER STARGATE! (${pct}%)`;
         return this.state.mode === 'console'
           ? `⚙️ [Click] FIX ${theme.consoleName || 'CONSOLE'} (${pct}%)`
           : `⛏️ [Click] DIG! (${pct}%)`;
@@ -1513,6 +1556,102 @@ export class EscapeWorld3D {
     this.sportsRoot.visible = false;
     this.consoleRoot.add(this.sportsRoot);
 
+    // ===== UNIT 4 (crystals): Midterm Star Vault · 3 Orbiting Crystal Towers + Celestial Compass =====
+    const vaultBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.74, 0.86, 0.24, 18),
+      new THREE.MeshStandardMaterial({ color: '#1e1b4b', metalness: 0.5, roughness: 0.35 })
+    );
+    vaultBase.position.y = 0.12;
+    const compassRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.04, 8, 28), brassMat);
+    compassRing.rotation.x = Math.PI / 2;
+    compassRing.position.y = 0.27;
+    this.crystalsRoot.add(vaultBase, compassRing);
+    const crystalColors = ['#34d399', '#f43f5e', '#38bdf8'];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i * Math.PI * 2) / 3;
+      const tower = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshStandardMaterial({
+          color: crystalColors[i],
+          emissive: crystalColors[i],
+          emissiveIntensity: 0.25,
+          metalness: 0.35,
+          roughness: 0.18
+        })
+      );
+      tower.scale.set(0.75, 1.65, 0.75);
+      tower.position.set(Math.cos(ang) * 0.52, 0.92, Math.sin(ang) * 0.52);
+      this.crystalTowers.push(tower);
+      this.crystalsRoot.add(tower);
+    }
+    this.crystalCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.22, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#fde047',
+        emissive: '#f59e0b',
+        emissiveIntensity: 0.5,
+        metalness: 0.5,
+        roughness: 0.2
+      })
+    );
+    this.crystalCore.position.set(0, 1.32, 0);
+    this.crystalsRoot.add(this.crystalCore);
+    this.crystalsRoot.visible = false;
+    this.consoleRoot.add(this.crystalsRoot);
+
+    // ===== UNIT 8 (portal): Grand Victory Stargate · 3 Concentric Golden Rings + 6 Unit Gems + Vortex =====
+    const gateBase = new THREE.Mesh(
+      new THREE.BoxGeometry(1.48, 0.22, 0.56),
+      new THREE.MeshStandardMaterial({ color: '#292524', metalness: 0.6, roughness: 0.35 })
+    );
+    gateBase.position.y = 0.11;
+    this.portalRoot.add(gateBase);
+    const ringRadii: Array<[number, number]> = [
+      [0.82, 0.06],
+      [0.64, 0.04],
+      [0.46, 0.03]
+    ];
+    for (let i = 0; i < ringRadii.length; i++) {
+      const [rad, tube] = ringRadii[i];
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(rad, tube, 10, 32),
+        i === 1 ? cyanGlow : brassMat
+      );
+      ring.position.set(0, 1.12, -0.05);
+      this.portalRings.push(ring);
+      this.portalRoot.add(ring);
+    }
+    const gemColors = ['#fbbf24', '#ef4444', '#22c55e', '#38bdf8', '#a855f7', '#f97316'];
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI * 2) / 6 + Math.PI / 6;
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.095, 0),
+        new THREE.MeshStandardMaterial({
+          color: gemColors[i],
+          emissive: gemColors[i],
+          emissiveIntensity: 0.12,
+          roughness: 0.2,
+          metalness: 0.4
+        })
+      );
+      gem.position.set(Math.cos(ang) * 0.82, 1.12 + Math.sin(ang) * 0.82, 0.03);
+      this.portalGems.push(gem);
+      this.portalRoot.add(gem);
+    }
+    this.portalVortex = new THREE.Mesh(
+      new THREE.CircleGeometry(0.42, 28),
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide
+      })
+    );
+    this.portalVortex.position.set(0, 1.12, -0.06);
+    this.portalRoot.add(this.portalVortex);
+    this.portalRoot.visible = false;
+    this.consoleRoot.add(this.portalRoot);
+
     this.scene.add(this.consoleRoot);
   }
 
@@ -1594,14 +1733,14 @@ export class EscapeWorld3D {
 
   private applySceneTheme(unitId: UnitId, levelId: LevelId): void {
     const key: SceneKey = `${unitId}_${levelId}`;
-    const theme = SCENE_THEMES[key];
+    const theme = getSceneTheme(unitId, levelId);
     const mode = getUnitDef(unitId).mode;
     const isCenterProp = mode !== 'tunnel';
     this.scene.background = new THREE.Color(theme.bgColor);
     this.scene.fog = new THREE.Fog(theme.fogColor, 9, 24);
-    this.wallMat.map = this.themeWallTextures[key];
+    this.wallMat.map = this.themeWallTextures[key] || this.themeWallTextures.g5a_u5_1!;
     this.wallMat.needsUpdate = true;
-    this.floorMat.map = this.themeFloorTextures[key];
+    this.floorMat.map = this.themeFloorTextures[key] || this.themeFloorTextures.g5a_u5_1!;
     this.floorMat.needsUpdate = true;
     this.ceilingMat.color.set(theme.ceilingColor);
     this.barMat.color.set(theme.barColor);
@@ -1622,6 +1761,8 @@ export class EscapeWorld3D {
     this.lanternsRoot.visible = mode === 'lanterns';
     this.sortingRoot.visible = mode === 'sorting';
     this.sportsRoot.visible = mode === 'sports';
+    this.crystalsRoot.visible = mode === 'crystals';
+    this.portalRoot.visible = mode === 'portal';
 
     for (const [lid, grp] of this.room2PropGroups.entries()) {
       grp.visible = lid === levelId;
@@ -2002,9 +2143,9 @@ export class EscapeWorld3D {
       toastColor: '#38bdf8',
       dialogueSpeaker: `${lv.emoji} ${unit.unitLabel} · ${lv.lesson}`,
       dialogueText:
-        unit.mode === 'console'
-          ? `Learn ${firstClue.wordsLabel} first, grab ${unit.tools[1].name}, and repair the Landmark Console to 25%!`
-          : `Learn ${firstClue.wordsLabel} first, grab the Spoon, and dig to 25%!`,
+        unit.mode === 'tunnel'
+          ? `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and dig to 25%!`
+          : `Learn ${firstClue.wordsLabel}, grab ${unit.tools[1].name}, and power up to 25%!`,
       dialogueAccent: '#4ade80'
     };
     this.toastTimer = 5.5;
@@ -2582,6 +2723,44 @@ export class EscapeWorld3D {
         const lit = this.state.tunnelPercent >= (idx + 1) * 20;
         mat.emissiveIntensity = lit ? 0.95 : 0.12;
       });
+    } else if (this.state.mode === 'crystals') {
+      const orbitSpd = 0.5 + prog * 1.6;
+      this.crystalTowers.forEach((tower, idx) => {
+        const ang = nowT * orbitSpd + (idx * Math.PI * 2) / 3;
+        const lit = this.state.tunnelPercent >= (idx + 1) * 25;
+        tower.position.x = Math.cos(ang) * 0.54;
+        tower.position.z = Math.sin(ang) * 0.54;
+        tower.position.y = (lit ? 1.38 : 0.92) + Math.sin(nowT * 2.2 + idx * 2) * 0.12;
+        tower.rotation.y += dt * (lit ? 2.4 : 0.9);
+        const mat = tower.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = lit ? 1.05 : 0.22;
+      });
+      if (this.crystalCore) {
+        this.crystalCore.rotation.y -= dt * (1.2 + prog * 2.4);
+        this.crystalCore.rotation.x += dt * 0.8;
+        this.crystalCore.position.y = 1.24 + prog * 0.42 + Math.sin(nowT * 3) * 0.06;
+        const mat = this.crystalCore.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = 0.45 + prog * 1.1;
+      }
+    } else if (this.state.mode === 'portal') {
+      const spinBase = 0.5 + prog * 2.6;
+      this.portalRings.forEach((ring, idx) => {
+        ring.rotation.z += dt * (idx % 2 === 0 ? spinBase : -spinBase * 1.35);
+        if (idx === 1) ring.rotation.x = Math.sin(nowT * 1.4) * 0.25 * (0.3 + prog);
+      });
+      this.portalGems.forEach((gem, idx) => {
+        const lit = this.state.tunnelPercent >= Math.round(((idx + 1) * 100) / 6);
+        const mat = gem.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = lit ? 1.2 : 0.1;
+        gem.rotation.y += dt * (lit ? 3.2 : 0.6);
+      });
+      if (this.portalVortex) {
+        this.portalVortex.rotation.z -= dt * (1.5 + prog * 3.0);
+        const mat = this.portalVortex.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.1 + prog * 0.72;
+        const s = 0.55 + prog * 0.55 + Math.sin(nowT * 4) * 0.04;
+        this.portalVortex.scale.set(s, s, 1);
+      }
     }
     this.updateGoalBeacon();
 

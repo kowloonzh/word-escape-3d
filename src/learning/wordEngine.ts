@@ -617,6 +617,19 @@ export class ProgressiveWordEngine {
     return { earned, max, pct: max > 0 ? Math.round((earned / max) * 100) : 0, masteredCount };
   }
 
+  private getRevisionScopePool(unitId: UnitId, levelId: LevelId): UnitWord[] {
+    const unit = getUnitDef(unitId);
+    if (!unit.isRevision) return [];
+    // Unit 8 Level 2 (Lesson 28) is the Grand Final Boss across the entire Grade 5 Book 1!
+    if (unitId === 'g5a_u8' && levelId === 2) {
+      return ALL_WORDS;
+    }
+    const sourceIds = unit.reviewSourceUnitIds || [];
+    if (sourceIds.length === 0) return ALL_WORDS;
+    const set = new Set<UnitId>(sourceIds);
+    return ALL_WORDS.filter((w) => set.has(w.unitId));
+  }
+
   private pickNextWord(
     preferWeak = false,
     maxChapter = 4,
@@ -624,9 +637,31 @@ export class ProgressiveWordEngine {
     allowCrossUnit = false
   ): UnitWord {
     const now = Date.now();
+    const curUnit = getUnitDef(this.currentUnitId);
+
+    // Revision Boss Units (Unit 4 / Unit 8): prioritize Mistake Notebook & unmastered words from the reviewed units!
+    if (curUnit.isRevision) {
+      const scopePool = this.getRevisionScopePool(this.currentUnitId, this.currentLevelId).filter(
+        (w) => w.id !== excludeWordId
+      );
+      const priorityWeak = scopePool.filter((w) => {
+        const p = this.getProgress(w.id);
+        return Boolean(p.needsDictation) || p.mistakes > 0;
+      });
+      if (priorityWeak.length > 0 && Math.random() < 0.72) {
+        priorityWeak.sort((a, b) => {
+          const pa = this.getProgress(a.id);
+          const pb = this.getProgress(b.id);
+          const sa = (pa.needsDictation ? -200 : 0) - pa.mistakes * 35 + (now - pa.lastSeenAt < 10000 ? 600 : 0);
+          const sb = (pb.needsDictation ? -200 : 0) - pb.mistakes * 35 + (now - pb.lastSeenAt < 10000 ? 600 : 0);
+          return sa - sb;
+        });
+        return priorityWeak[0];
+      }
+    }
 
     // Optional Cross-Unit Spaced Review: when learning later units, occasionally weave in an unmastered word from an earlier unit!
-    if (allowCrossUnit && this.crossUnitReview && this.currentUnitId !== 'g5a_u5' && Math.random() < 0.22) {
+    if (!curUnit.isRevision && allowCrossUnit && this.crossUnitReview && this.currentUnitId !== 'g5a_u5' && Math.random() < 0.22) {
       const earlierUnitWords = ALL_WORDS.filter(
         (w) => w.unitId !== this.currentUnitId && w.id !== excludeWordId && this.getProgress(w.id).masteredCount === 0
       );
@@ -722,9 +757,25 @@ export class ProgressiveWordEngine {
     this.clearTimers();
 
     if (rewardType === 'final_escape') {
-      // Final Level Boss Gate: Independent Dictation Check of the level's words!
+      // Final Level Boss Gate: Independent Dictation Check!
+      // For Revision Boss Units (Unit 4 / Unit 8), prioritize Mistake Notebook & weak words across the reviewed units first!
+      const unit = getUnitDef(this.currentUnitId);
       const level = getUnitLevelDef(this.currentUnitId, this.currentLevelId);
-      const ordered = [...level.words].sort((a, b) => {
+      let candidateWords: UnitWord[] = level.words;
+      if (unit.isRevision) {
+        const scopePool = this.getRevisionScopePool(this.currentUnitId, this.currentLevelId);
+        const weakFromScope = scopePool.filter((w) => {
+          const p = this.getProgress(w.id);
+          return Boolean(p.needsDictation) || p.mistakes > 0;
+        });
+        const mergedMap = new Map<string, UnitWord>();
+        for (const w of weakFromScope) mergedMap.set(w.id, w);
+        for (const w of level.words) {
+          if (!mergedMap.has(w.id)) mergedMap.set(w.id, w);
+        }
+        candidateWords = Array.from(mergedMap.values());
+      }
+      const ordered = [...candidateWords].sort((a, b) => {
         const pa = this.getProgress(a.id);
         const pb = this.getProgress(b.id);
         const scoreA = (pa.needsDictation ? -100 : 0) - pa.mistakes * 20 + (pa.dictationPasses || 0) * 15;

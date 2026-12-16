@@ -573,7 +573,8 @@ function refreshMasteryUI(): void {
     const uStats = wordEngine.getUnitStats(u.id);
     const uPct = uStats.maxStages > 0 ? Math.round((uStats.totalStages / uStats.maxStages) * 100) : 0;
     const btn = document.createElement('button');
-    btn.className = u.id === selectedUnitId ? 'unit-tab-btn active' : 'unit-tab-btn';
+    const revCls = u.isRevision ? ' revision-tab' : '';
+    btn.className = u.id === selectedUnitId ? `unit-tab-btn active${revCls}` : `unit-tab-btn${revCls}`;
     btn.innerHTML = `${u.emoji} ${u.shortTitleZh} <span class="unit-tab-pct">${uPct}%</span>`;
     btn.addEventListener('click', () => selectUnit(u.id));
     unitSwitcher.appendChild(btn);
@@ -638,9 +639,13 @@ function renderHud(st: EscapeState): void {
           ? '♻️'
           : st.mode === 'sports'
             ? '🏅'
-            : st.mode === 'console'
-              ? '⚙️'
-              : '🕳️';
+            : st.mode === 'crystals'
+              ? '🔮'
+              : st.mode === 'portal'
+                ? '🌌'
+                : st.mode === 'console'
+                  ? '⚙️'
+                  : '🕳️';
   hudTunnel.textContent = `${modeIcon} ${Math.floor(st.tunnelPercent)}% · ${unit.layerNames[chapIdx]}`;
   hudClues.innerHTML = `🖼️ Photos <strong>${st.verifiedClues.length}/${levelClues.length}</strong>`;
   hudPass.innerHTML = st.hasFlightPass
@@ -736,6 +741,8 @@ function renderHud(st: EscapeState): void {
     else if (st.mode === 'lanterns') goalNow.textContent = `🏮 Light Lantern! (${pct}% → ${nextTarget}%)`;
     else if (st.mode === 'sorting') goalNow.textContent = `♻️ Sort Bins! (${pct}% → ${nextTarget}%)`;
     else if (st.mode === 'sports') goalNow.textContent = `🏅 Shoot Goal! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'crystals') goalNow.textContent = `🔮 Charge Crystals! (${pct}% → ${nextTarget}%)`;
+    else if (st.mode === 'portal') goalNow.textContent = `🌌 Power Stargate! (${pct}% → ${nextTarget}%)`;
     else if (st.mode === 'console') goalNow.textContent = `⚙️ Click Console! (${pct}% → ${nextTarget}%)`;
     else goalNow.textContent = `⛏️ Click Hole to DIG! (${pct}% → ${nextTarget}%)`;
   }
@@ -1021,7 +1028,9 @@ function renderWordBook(): void {
   wbTabs.classList.remove('hidden');
   wbMistakesBar.classList.add('hidden');
   const unit = getUnitDef(wordBookUnitId);
-  wbTitle.textContent = `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (${unit.words.length} Words)`;
+  wbTitle.textContent = unit.isRevision
+    ? `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (精选${unit.words.length}词 + 自动优先抽查错词本)`
+    : `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (${unit.words.length} Words)`;
 
   wbTabs.innerHTML = '';
   const tabDefs: Array<{ id: LevelId | 'all'; label: string }> = [
@@ -1075,11 +1084,11 @@ function renderVictory(): void {
   victoryLevelBadge.textContent = `✈️ ${unit.unitLabel.toUpperCase()} · LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
   victorySubtitle.textContent = `“${lv.finalSentence.fullSentence}” (${lv.finalSentence.zh})`;
 
-  const nextLvId = curLvId < 4 ? ((curLvId + 1) as LevelId) : null;
+  const curLvIdx = unit.levels.findIndex((l) => l.id === curLvId);
+  const nextLv = curLvIdx >= 0 && curLvIdx + 1 < unit.levels.length ? unit.levels[curLvIdx + 1] : null;
   const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnitId);
-  const nextUnit = !nextLvId && unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length ? ALL_UNITS[unitIdx + 1] : null;
-  if (nextLvId) {
-    const nextLv = getUnitLevelDef(curUnitId, nextLvId);
+  const nextUnit = !nextLv && unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length ? ALL_UNITS[unitIdx + 1] : null;
+  if (nextLv) {
     btnVictoryAgain.textContent = `▶ NEXT LEVEL ${nextLv.id} · ${nextLv.lesson.toUpperCase()} →`;
   } else if (nextUnit) {
     btnVictoryAgain.textContent = `▶ NEXT UNIT: ${nextUnit.unitLabel.toUpperCase()} · ${nextUnit.titleEn.toUpperCase()} →`;
@@ -1263,8 +1272,10 @@ document.getElementById('btn-flight-skip')!.addEventListener('click', () => fini
 btnVictoryAgain.addEventListener('click', () => {
   const curUnit = world?.state.unitId || selectedUnitId;
   const curLv = world?.state.levelId || selectedLevelId;
-  if (curLv < 4) {
-    resetAndStartGame(curUnit, (curLv + 1) as LevelId);
+  const unitDef = getUnitDef(curUnit);
+  const lvIdx = unitDef.levels.findIndex((l) => l.id === curLv);
+  if (lvIdx >= 0 && lvIdx + 1 < unitDef.levels.length) {
+    resetAndStartGame(curUnit, unitDef.levels[lvIdx + 1].id);
     return;
   }
   const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnit);

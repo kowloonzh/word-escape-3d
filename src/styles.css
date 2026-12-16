@@ -1713,6 +1713,19 @@ body,
   box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
 }
 
+.unit-tab-btn.revision-tab {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(46, 16, 101, 0.72);
+  color: #fde68a;
+}
+
+.unit-tab-btn.revision-tab.active {
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  color: #1c1917;
+  border-color: #fef08a;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.45);
+}
+
 .unit-tab-pct {
   background: rgba(15, 23, 42, 0.32);
   padding: 1px 6px;
