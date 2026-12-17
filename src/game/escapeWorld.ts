@@ -2606,7 +2606,7 @@ export class EscapeWorld3D {
     }
     this.callbacks.onTriggerWordBoost(
       'final_escape',
-      `🏆 关底词表默写验收 → ✈️ ${unit.destinationName.toUpperCase()}!`
+      `🏆 关底词表默写验收 → ${unit.emoji} ${unit.destinationName}!`
     );
   }
 
@@ -2820,7 +2820,7 @@ export class EscapeWorld3D {
         );
         return;
       }
-      this.callbacks.onTriggerWordBoost('safe', `🔐 UNLOCK WALL SAFE → ✈️ ${unit.passName.toUpperCase()}!`, 4);
+      this.callbacks.onTriggerWordBoost('safe', `🔐 Unlock Wall Safe → ${unit.emoji} ${unit.passName}!`, 4);
       return;
     }
   }
@@ -3039,7 +3039,7 @@ export class EscapeWorld3D {
         this.state.hasFlightPass = true;
         this.safeDoor.rotation.y = -1.6;
         this.refreshTunnelVisuals();
-        this.showToast(`✈️ WALL SAFE OPENED! Got ${unit.passName.toUpperCase()}!`, '#4ade80', 5.2);
+        this.showToast(`${unit.emoji} Wall Safe Opened! Got ${unit.passName}!`, '#4ade80', 5.2);
         const theme = getSceneTheme(this.state.unitId, this.state.levelId);
         const targetObj = theme.consoleName || 'Center Device';
         this.showDialogue(

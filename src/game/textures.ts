@@ -261,7 +261,7 @@ export function createWallCluePosterTexture(
     ctx.fillStyle = accentColor;
     ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(lesson.toUpperCase(), c.width / 2, 39, maxTextW);
+    ctx.fillText(lesson, c.width / 2, 39, maxTextW);
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 17px system-ui, sans-serif';
     ctx.fillText(wordsLabel, c.width / 2, 65, maxTextW);

@@ -333,7 +333,7 @@ function openWallClue(clue: WallClueDef): void {
   clueOpenedAt = performance.now();
   const alreadyVerified = Boolean(world?.state.verifiedClues.includes(clue.id));
 
-  clueLessonBadge.textContent = `🖼️ CHAPTER ${clue.chapter} · ${clue.lesson.toUpperCase()}`;
+  clueLessonBadge.textContent = `🖼️ Chapter ${clue.chapter} · ${clue.lesson}`;
   clueStatusBadge.textContent = alreadyVerified
     ? '✅ VERIFIED CLUE · REVIEW MODE'
     : '⏸️ STEP 1: LISTEN & LEARN → QUICK CHECK';
@@ -376,7 +376,7 @@ function startActiveClueVerification(): void {
   activeClue = null;
   screenClue.classList.add('hidden');
   world.setScreen('word_boost');
-  wordEngine.startClueVerify(clue.id, clue.wordIds, `🖼️ VERIFY ${clue.lesson.toUpperCase()} CLUE!`);
+  wordEngine.startClueVerify(clue.id, clue.wordIds, `🖼️ Check ${clue.lesson} Words!`);
   syncHudToPhones();
 }
 
@@ -542,7 +542,7 @@ try {
       screenShop.classList.add('hidden');
       const isCenterProp = world?.state.mode !== 'tunnel';
       const unit = world ? getUnitDef(world.state.unitId) : getUnitDef(selectedUnitId);
-      bustedTitle.textContent = `STOP! ${unit.guardName.toUpperCase()} SAW YOU!`;
+      bustedTitle.textContent = `Stop! ${unit.guardName} saw you!`;
       bustedDesc.innerHTML = isCenterProp
         ? `${unit.guardName}: “Pass 1 word check to keep going! Press <code>H</code> to hide your tool!”`
         : `${unit.guardName}: “Pass 1 word check to keep going! Press <code>R</code> & <code>H</code> to hide!”`;
@@ -579,8 +579,8 @@ function refreshMasteryUI(): void {
   const unmasteredCount = wordEngine.getUnmasteredWords().length;
   btnWordBook.textContent =
     unmasteredCount > 0
-      ? `📖 WORD BOOK (${unit.words.length}) · 📕 ${unmasteredCount}错词`
-      : `📖 ${unit.unitLabel.toUpperCase()} WORD BOOK (${unit.words.length})`;
+      ? `📖 Word Book (${unit.words.length}) · 📕 ${unmasteredCount}错词`
+      : `📖 ${unit.unitLabel} Word Book (${unit.words.length})`;
 
   const reviewOn = wordEngine.isCrossUnitReviewEnabled();
   btnCrossReview.classList.toggle('active', reviewOn);
@@ -599,13 +599,13 @@ function refreshMasteryUI(): void {
   }
 
   document.getElementById('title-mastery-text')!.textContent =
-    `⭐ ${unit.unitLabel.toUpperCase()} DICTATION MASTERY: ${stats.totalStages} / ${stats.maxStages} STAGES`;
+    `⭐ ${unit.unitLabel} Dictation Mastery: ${stats.totalStages} / ${stats.maxStages} stages`;
   document.getElementById('title-mastery-pct')!.textContent = `${pct}%`;
   document.getElementById('title-mastery-fill')!.style.width = `${pct}%`;
 
   const lvDef = getUnitLevelDef(selectedUnitId, selectedLevelId);
   if (!btnStart.disabled) {
-    btnStart.textContent = `▶ START ${unit.unitLabel.toUpperCase()} · LV.${lvDef.id} ${lvDef.lesson.toUpperCase()}`;
+    btnStart.textContent = `▶ Start ${unit.unitLabel} · Lv.${lvDef.id} ${lvDef.lesson}`;
   }
 
   levelSelector.innerHTML = '';
@@ -910,17 +910,17 @@ function renderWordModal(p: WordChallengePayload | null): void {
   btnWmMic.classList.toggle('hidden', !allowMic);
   if (allowMic) {
     btnWmMic.classList.toggle('listening', Boolean(p.micListening));
-    btnWmMic.textContent = p.micListening ? '🎙️ LISTENING... SPEAK NOW!' : `🎙️ SPEAK "${p.en.toUpperCase()}"`;
+    btnWmMic.textContent = p.micListening ? '🎙️ Listening... Speak now!' : `🎙️ Speak "${p.en}"`;
     wmMicStatus.textContent = p.micTranscript || 'Say the word clearly, or spell it below!';
   } else {
     btnWmMic.classList.remove('listening');
-    btnWmMic.textContent = '🎙️ SPEAK';
+    btnWmMic.textContent = '🎙️ Speak';
   }
 
   const imeNotice = performance.now() < imeHintUntil ? '💡 中文输入法已兼容，建议切英文键盘' : '';
   wmHint.textContent = p.hintText ? (imeNotice ? `${p.hintText} · ${imeNotice}` : p.hintText) : imeNotice;
   wmFootTip.textContent = isSpell
-    ? 'Type A-Z on your keyboard or click the letter buttons!'
+    ? 'Type a-z on your keyboard or click the letter buttons!'
     : 'Click an option or press 1-6 on your keyboard!';
 
   const key = `${p.challengeId}|${p.verifyStep}|${p.previewActive}|${p.options.join('|')}`;
@@ -953,7 +953,7 @@ function renderShop(): void {
     shopToolIcon.textContent = tools[1].emoji;
     shopToolTitle.textContent = `Grab ${tools[1].name} First!`;
     shopToolDesc.textContent = `Look LEFT at the Bed/Bench to grab your ${tools[1].name} first.`;
-    btnFreeTool.textContent = `🔒 GRAB ${tools[1].name.toUpperCase()} FIRST`;
+    btnFreeTool.textContent = `🔒 Grab ${tools[1].name} First`;
     btnFreeTool.disabled = true;
     return;
   }
@@ -985,13 +985,13 @@ function renderShop(): void {
     shopToolIcon.textContent = '🖼️';
     shopToolTitle.textContent = `Learn ${requiredClue.lesson} First!`;
     shopToolDesc.textContent = `Click the ${requiredClue.lesson} Wall Photo${roomHint} (${requiredClue.wordsLabel}) first, then get ${nextTool.name} FREE!`;
-    btnFreeTool.textContent = `🖼️ CHECK ${requiredClue.lesson.toUpperCase()} FIRST`;
+    btnFreeTool.textContent = `🖼️ Check ${requiredClue.lesson} First`;
     btnFreeTool.disabled = true;
   } else {
     shopToolIcon.textContent = nextTool.emoji;
     shopToolTitle.textContent = `Free Upgrade: ${nextTool.name}`;
     shopToolDesc.textContent = nextTool.desc;
-    btnFreeTool.textContent = `⚡ REVIEW WORDS → GET ${nextTool.name.toUpperCase()} FREE!`;
+    btnFreeTool.textContent = `⚡ Review Words → Get ${nextTool.name} Free!`;
     btnFreeTool.disabled = false;
   }
 }
@@ -1115,7 +1115,7 @@ function renderVictory(restartEyeCare = false): void {
 
   victoryImg.src = lv.flight.victoryImageUrl;
   victoryTitle.textContent = lv.flight.victoryTitle;
-  victoryLevelBadge.textContent = `${unit.emoji} ${unit.unitLabel.toUpperCase()} · LEVEL ${lv.id} (${lv.lesson.toUpperCase()}) COMPLETE!`;
+  victoryLevelBadge.textContent = `${unit.emoji} ${unit.unitLabel} · Level ${lv.id} (${lv.lesson}) Complete!`;
   victorySubtitle.textContent = `“${lv.finalSentence.fullSentence}” (${lv.finalSentence.zh})`;
 
   const curLvIdx = unit.levels.findIndex((l) => l.id === curLvId);
@@ -1123,11 +1123,11 @@ function renderVictory(restartEyeCare = false): void {
   const unitIdx = ALL_UNITS.findIndex((u) => u.id === curUnitId);
   const nextUnit = !nextLv && unitIdx >= 0 && unitIdx + 1 < ALL_UNITS.length ? ALL_UNITS[unitIdx + 1] : null;
   if (nextLv) {
-    victoryNextLabel = `▶ NEXT LEVEL ${nextLv.id} · ${nextLv.lesson.toUpperCase()} →`;
+    victoryNextLabel = `▶ Next Level ${nextLv.id} · ${nextLv.lesson} →`;
   } else if (nextUnit) {
-    victoryNextLabel = `▶ NEXT UNIT: ${nextUnit.unitLabel.toUpperCase()} · ${nextUnit.titleEn.toUpperCase()} →`;
+    victoryNextLabel = `▶ Next Unit: ${nextUnit.unitLabel} · ${nextUnit.titleEn} →`;
   } else {
-    victoryNextLabel = `🔄 REPLAY ${lv.lesson.toUpperCase()}`;
+    victoryNextLabel = `🔄 Replay ${lv.lesson}`;
   }
 
   // Final Level Dictation Scorecard + One-Click Mistake Re-Test!
@@ -1459,7 +1459,7 @@ btnFreeTool.addEventListener('click', () => {
     world.getUnlockedChapter() >= next.level &&
     (!requiredClue || world.state.verifiedClues.includes(requiredClue.id))
   ) {
-    openWordBoost('tool_boost', `${next.emoji} FREE ${next.name.toUpperCase()}!`, world.getUnlockedChapter());
+    openWordBoost('tool_boost', `${next.emoji} Free ${next.name}!`, world.getUnlockedChapter());
   }
 });
 document.getElementById('btn-shop-energy')!.addEventListener('click', () => {

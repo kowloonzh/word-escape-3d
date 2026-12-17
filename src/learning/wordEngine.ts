@@ -58,7 +58,7 @@ function buildLetterPad(word: string, padSize = 10): string[] {
     if (set.size >= padSize) break;
     set.add(ch);
   }
-  return shuffle(Array.from(set)).map((c) => c.toUpperCase());
+  return shuffle(Array.from(set));
 }
 
 function getExpectedSpellLetters(word: UnitWord, stage: WordStage): string[] {
@@ -68,10 +68,34 @@ function getExpectedSpellLetters(word: UnitWord, stage: WordStage): string[] {
   return word.spellTarget.toLowerCase().split('');
 }
 
+function getDisplaySpellTarget(word: UnitWord): string {
+  let core = word.en;
+  if (word.spellPrefix && core.toLowerCase().startsWith(word.spellPrefix.toLowerCase())) {
+    core = core.slice(word.spellPrefix.length);
+  }
+  if (word.spellSuffix && core.toLowerCase().endsWith(word.spellSuffix.toLowerCase())) {
+    core = core.slice(0, core.length - word.spellSuffix.length);
+  }
+  const lettersOnly = core.replace(/[^a-zA-Z]/g, '');
+  if (lettersOnly.length === word.spellTarget.length && lettersOnly.toLowerCase() === word.spellTarget.toLowerCase()) {
+    return lettersOnly;
+  }
+  return word.spellTarget.toLowerCase();
+}
+
+function getExpectedDisplayLetters(word: UnitWord, stage: WordStage): string[] {
+  const disp = getDisplaySpellTarget(word);
+  if (stage === 3 && word.partialMask.length > 0) {
+    return word.partialMask.map((idx) => disp[idx]);
+  }
+  return disp.split('');
+}
+
 function getPrefilledSlots(word: UnitWord, stage: WordStage): (string | null)[] | undefined {
   if (stage !== 3 || word.partialMask.length === 0) return undefined;
+  const disp = getDisplaySpellTarget(word);
   const blanks = new Set(word.partialMask);
-  return word.spellTarget.split('').map((ch, idx) => (blanks.has(idx) ? null : ch.toUpperCase()));
+  return disp.split('').map((ch, idx) => (blanks.has(idx) ? null : ch));
 }
 
 function buildStageOptions(word: UnitWord, stage: WordStage): string[] {
@@ -1190,7 +1214,8 @@ export class ProgressiveWordEngine {
     const c = letter.toLowerCase();
 
     if (c === expected[nextIdx]) {
-      ch.typedLetters.push(c.toUpperCase());
+      const displayLetters = getExpectedDisplayLetters(ch.word, ch.stage);
+      ch.typedLetters.push(displayLetters[nextIdx] || c);
       ch.errorFlash = false;
       ch.hintText = undefined;
       if (ch.typedLetters.length >= expected.length) {
