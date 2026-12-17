@@ -521,6 +521,12 @@ export class EscapeWorld3D {
   // Held 3D Tool Viewmodel attached to camera (unique 4-tier sculpted sets per unit mode!)
   private toolPivot = new THREE.Group();
   private toolSets!: HeldToolSets;
+  private showcaseHalo = new THREE.Group();
+  private showcaseRingOuter!: THREE.Mesh;
+  private showcaseRingInner!: THREE.Mesh;
+  private showcaseLight!: THREE.PointLight;
+  private toolShowcaseTimer = 0;
+  private readonly toolShowcaseDuration = 2.4;
   private swingTimer = 0;
   private recoilOffset = 0;
 
@@ -2045,6 +2051,30 @@ export class EscapeWorld3D {
         this.toolPivot.add(m);
       }
     }
+
+    // Golden spotlight halo shown behind newly unlocked tools during their center-screen 360° showcase!
+    this.showcaseRingOuter = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.008, 8, 32),
+      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.82 })
+    );
+    this.showcaseRingInner = new THREE.Mesh(
+      new THREE.TorusGeometry(0.21, 0.006, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 })
+    );
+    this.showcaseHalo.add(this.showcaseRingOuter, this.showcaseRingInner);
+    const sparkleMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8;
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), sparkleMat);
+      star.position.set(Math.cos(a) * 0.28, Math.sin(a) * 0.28, 0);
+      this.showcaseRingOuter.add(star);
+    }
+    this.showcaseHalo.position.set(0, 0.08, -0.06);
+    this.showcaseHalo.visible = false;
+    this.showcaseLight = new THREE.PointLight('#fef08a', 0, 2.2);
+    this.showcaseLight.position.set(0, 0.2, 0.35);
+    this.toolPivot.add(this.showcaseHalo, this.showcaseLight);
+
     this.refreshToolViewmodel();
   }
 
@@ -2423,6 +2453,26 @@ export class EscapeWorld3D {
     this.emitState();
   }
 
+  private triggerToolShowcase(tool: ToolDef): void {
+    this.toolShowcaseTimer = this.toolShowcaseDuration;
+    this.swingTimer = 0;
+    sfx.playUpgrade();
+    this.showDialogue(
+      `✨ New Tool Unlocked! · Lv.${tool.level}`,
+      `${tool.emoji} ${tool.name} — ${tool.desc}`,
+      '#fde047',
+      3.8
+    );
+  }
+
+  private resetToolPivotPose(): void {
+    this.toolPivot.position.set(0.42, -0.34, -0.62);
+    this.toolPivot.rotation.set(0, 0, 0);
+    this.toolPivot.scale.setScalar(1);
+    if (this.showcaseHalo) this.showcaseHalo.visible = false;
+    if (this.showcaseLight) this.showcaseLight.intensity = 0;
+  }
+
   private refreshToolViewmodel(): void {
     const activeMode = this.state.mode;
     for (const [modeKey, list] of Object.entries(this.toolSets) as Array<[GameplayMode, THREE.Group[]]>) {
@@ -2430,6 +2480,10 @@ export class EscapeWorld3D {
       list.forEach((m, idx) => {
         m.visible = isMode && !this.state.toolStowed && idx === this.state.toolLevel;
       });
+    }
+    if (this.state.toolStowed || this.state.toolLevel === 0) {
+      this.toolShowcaseTimer = 0;
+      this.resetToolPivotPose();
     }
   }
 
@@ -2571,7 +2625,7 @@ export class EscapeWorld3D {
         this.state.toolLevel = 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
-        sfx.playUpgrade();
+        this.triggerToolShowcase(tools[1]);
         const nextHint =
           this.state.mode === 'sorting'
             ? `Got ${tools[1].name}! Now click the bin matching the glowing eco bag!`
@@ -3004,7 +3058,9 @@ export class EscapeWorld3D {
         this.state.toolLevel += 1;
         this.state.toolStowed = false;
         this.refreshToolViewmodel();
-        this.showToast(`🛠️ FREE UPGRADE! Unlocked ${tools[this.state.toolLevel].name}!`, '#fde047', 4.2);
+        const unlockedTool = tools[this.state.toolLevel];
+        this.triggerToolShowcase(unlockedTool);
+        this.showToast(`🛠️ Free Upgrade! Unlocked ${unlockedTool.emoji} ${unlockedTool.name}!`, '#fde047', 4.2);
       }
     } else if (rewardType === 'escape_guard') {
       this.guardBustedCooldown = 8;
@@ -3345,19 +3401,68 @@ export class EscapeWorld3D {
 
   private updateToolAnim(dt: number): void {
     this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.3);
-    if (this.swingTimer > 0) {
-      this.swingTimer = Math.max(0, this.swingTimer - dt);
-      const t = Math.sin((this.swingTimer / 0.28) * Math.PI);
-      this.toolPivot.rotation.x = -t * 1.15;
-      this.toolPivot.position.z = -0.62 - t * 0.16;
+    const nowSec = performance.now() * 0.001;
+
+    if (this.toolShowcaseTimer > 0 && !this.state.toolStowed && this.state.toolLevel > 0) {
+      this.toolShowcaseTimer = Math.max(0, this.toolShowcaseTimer - dt);
+      const elapsed = this.toolShowcaseDuration - this.toolShowcaseTimer;
+      const enterDur = 0.38;
+      const holdEnd = 1.94;
+      const exitDur = this.toolShowcaseDuration - holdEnd;
+
+      // Smooth cubic ease-in-out blend: 0 = hand pose, 1 = center-screen spotlight pose
+      let blend = 1;
+      if (elapsed < enterDur) {
+        const u = elapsed / enterDur;
+        blend = 1 - Math.pow(1 - u, 3);
+      } else if (elapsed > holdEnd) {
+        const u = Math.min(1, (elapsed - holdEnd) / exitDur);
+        blend = 1 - u * u * (3 - 2 * u);
+      }
+
+      const floatY = Math.sin(elapsed * 4.2) * 0.024 * blend;
+      this.toolPivot.position.set(
+        0.42 * (1 - blend),
+        -0.34 + 0.25 * blend + floatY,
+        -0.62 + 0.1 * blend
+      );
+      this.toolPivot.scale.setScalar(1 + 0.38 * blend);
+
+      // Full graceful 360° hero spin during the center spotlight window
+      const spinProgress = Math.max(0, Math.min(1, (elapsed - enterDur * 0.4) / (holdEnd - enterDur * 0.2)));
+      const smoothSpin = spinProgress * spinProgress * (3 - 2 * spinProgress);
+      this.toolPivot.rotation.set(0.08 * blend, smoothSpin * Math.PI * 2, 0.06 * Math.sin(elapsed * 3.2) * blend);
+
+      this.showcaseHalo.visible = blend > 0.05;
+      this.showcaseHalo.scale.setScalar(Math.max(0.01, blend));
+      this.showcaseRingOuter.rotation.z += dt * 1.8;
+      this.showcaseRingInner.rotation.z -= dt * 2.6;
+      this.showcaseLight.intensity = 2.6 * blend;
+
+      if (this.toolShowcaseTimer <= 0) {
+        this.resetToolPivotPose();
+      }
     } else {
-      this.toolPivot.rotation.x *= 0.85;
-      this.toolPivot.position.z = -0.62;
+      if (this.showcaseHalo.visible) this.resetToolPivotPose();
+      if (this.swingTimer > 0) {
+        this.swingTimer = Math.max(0, this.swingTimer - dt);
+        const t = Math.sin((this.swingTimer / 0.28) * Math.PI);
+        this.toolPivot.rotation.x = -t * 1.15;
+        this.toolPivot.position.z = -0.62 - t * 0.16;
+      } else {
+        this.toolPivot.rotation.x *= 0.85;
+        this.toolPivot.position.z = -0.62;
+      }
+      this.toolPivot.rotation.y *= 0.85;
+      this.toolPivot.rotation.z *= 0.85;
+      this.toolPivot.position.x = 0.42;
+      this.toolPivot.position.y = -0.34;
+      this.toolPivot.scale.setScalar(1);
     }
 
     const activeList = this.toolSets?.[this.state.mode];
     const activeTool = activeList?.[this.state.toolLevel];
-    animateHeldTool(activeTool, dt, performance.now() * 0.001);
+    animateHeldTool(activeTool, dt, nowSec);
   }
 
   private updatePatrolGuard(dt: number): void {
