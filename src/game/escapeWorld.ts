@@ -12,6 +12,7 @@ import {
 } from '../data/curriculum.js';
 import { UNIT5_TOOLS } from '../data/unit5.js';
 import { speech } from '../learning/wordEngine.js';
+import { animateHeldTool, buildAllHeldTools, type HeldToolSets } from './heldTools.js';
 import { sfx } from './sfx.js';
 import {
   createAirportFloorTexture,
@@ -517,9 +518,9 @@ export class EscapeWorld3D {
   private remoteMove = { x: 0, y: 0 };
   private remoteMoveLastAt = 0;
 
-  // Held 3D Tool Viewmodel attached to camera
+  // Held 3D Tool Viewmodel attached to camera (unique 4-tier sculpted sets per unit mode!)
   private toolPivot = new THREE.Group();
-  private toolMeshes: THREE.Group[] = [];
+  private toolSets!: HeldToolSets;
   private swingTimer = 0;
   private recoilOffset = 0;
 
@@ -2037,71 +2038,12 @@ export class EscapeWorld3D {
     this.toolPivot.position.set(0.42, -0.34, -0.62);
     this.camera.add(this.toolPivot);
 
-    const silverMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.25 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: '#fbbf24',
-      metalness: 0.9,
-      roughness: 0.18,
-      emissive: '#b45309',
-      emissiveIntensity: 0.25
-    });
-    const cyanMat = new THREE.MeshStandardMaterial({
-      color: '#22d3ee',
-      emissive: '#06b6d4',
-      emissiveIntensity: 0.85,
-      metalness: 0.6,
-      roughness: 0.2
-    });
-
-    this.toolMeshes.push(new THREE.Group());
-
-    const spoon = new THREE.Group();
-    const sHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.38, 8), silverMat);
-    const sBowl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), silverMat);
-    sBowl.scale.set(0.9, 1.35, 0.45);
-    sBowl.position.y = 0.22;
-    spoon.add(sHandle, sBowl);
-    spoon.rotation.set(-0.35, -0.2, 0.25);
-    this.toolMeshes.push(spoon);
-
-    const shovel = new THREE.Group();
-    const shHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.65, 10), woodMat);
-    const shBlade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.03), silverMat);
-    shBlade.position.y = 0.36;
-    shovel.add(shHandle, shBlade);
-    shovel.rotation.set(-0.4, -0.25, 0.2);
-    this.toolMeshes.push(shovel);
-
-    const pick = new THREE.Group();
-    const pHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.68, 10), woodMat);
-    const pHead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.06), goldMat);
-    pHead.position.y = 0.32;
-    const pTipL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), goldMat);
-    pTipL.rotation.z = Math.PI / 2;
-    pTipL.position.set(-0.28, 0.31, 0);
-    const pTipR = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), goldMat);
-    pTipR.rotation.z = -Math.PI / 2;
-    pTipR.position.set(0.28, 0.31, 0);
-    pick.add(pHandle, pHead, pTipL, pTipR);
-    pick.rotation.set(-0.32, -0.45, 0.15);
-    this.toolMeshes.push(pick);
-
-    const drill = new THREE.Group();
-    const dBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.16, 0.34),
-      new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.8, roughness: 0.3 })
-    );
-    const dCone = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 10), cyanMat);
-    dCone.rotation.x = -Math.PI / 2;
-    dCone.position.z = -0.32;
-    drill.add(dBody, dCone);
-    drill.rotation.set(-0.1, -0.15, 0);
-    this.toolMeshes.push(drill);
-
-    for (const m of this.toolMeshes) {
-      m.visible = false;
-      this.toolPivot.add(m);
+    this.toolSets = buildAllHeldTools();
+    for (const list of Object.values(this.toolSets)) {
+      for (const m of list) {
+        m.visible = false;
+        this.toolPivot.add(m);
+      }
     }
     this.refreshToolViewmodel();
   }
@@ -2482,9 +2424,13 @@ export class EscapeWorld3D {
   }
 
   private refreshToolViewmodel(): void {
-    this.toolMeshes.forEach((m, idx) => {
-      m.visible = !this.state.toolStowed && idx === this.state.toolLevel;
-    });
+    const activeMode = this.state.mode;
+    for (const [modeKey, list] of Object.entries(this.toolSets) as Array<[GameplayMode, THREE.Group[]]>) {
+      const isMode = modeKey === activeMode;
+      list.forEach((m, idx) => {
+        m.visible = isMode && !this.state.toolStowed && idx === this.state.toolLevel;
+      });
+    }
   }
 
   private refreshTunnelVisuals(): void {
@@ -3409,10 +3355,9 @@ export class EscapeWorld3D {
       this.toolPivot.position.z = -0.62;
     }
 
-    const drill = this.toolMeshes[4];
-    if (drill && drill.visible) {
-      drill.children[1].rotation.y += dt * 14;
-    }
+    const activeList = this.toolSets?.[this.state.mode];
+    const activeTool = activeList?.[this.state.toolLevel];
+    animateHeldTool(activeTool, dt, performance.now() * 0.001);
   }
 
   private updatePatrolGuard(dt: number): void {
