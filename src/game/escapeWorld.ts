@@ -520,7 +520,9 @@ export class EscapeWorld3D {
 
   // Held 3D Tool Viewmodel attached to camera (unique 4-tier sculpted sets per unit mode!)
   private toolPivot = new THREE.Group();
+  private toolOffsetGroup = new THREE.Group();
   private toolSets!: HeldToolSets;
+  private toolBounds = new Map<THREE.Group, { center: THREE.Vector3; radius: number }>();
   private showcaseHalo = new THREE.Group();
   private showcaseRingOuter!: THREE.Mesh;
   private showcaseRingInner!: THREE.Mesh;
@@ -2042,38 +2044,49 @@ export class EscapeWorld3D {
 
   private buildHeldTools(): void {
     this.toolPivot.position.set(0.42, -0.34, -0.62);
+    this.toolPivot.add(this.toolOffsetGroup);
     this.camera.add(this.toolPivot);
 
     this.toolSets = buildAllHeldTools();
+    const tmpBox = new THREE.Box3();
+    const tmpSize = new THREE.Vector3();
     for (const list of Object.values(this.toolSets)) {
       for (const m of list) {
+        m.updateMatrixWorld(true);
+        tmpBox.setFromObject(m);
+        if (!tmpBox.isEmpty()) {
+          const center = tmpBox.getCenter(new THREE.Vector3());
+          tmpBox.getSize(tmpSize);
+          const radius = Math.max(0.14, tmpSize.length() * 0.5 + 0.02);
+          this.toolBounds.set(m, { center, radius });
+        }
         m.visible = false;
-        this.toolPivot.add(m);
+        this.toolOffsetGroup.add(m);
       }
     }
 
-    // Golden spotlight halo shown behind newly unlocked tools during their center-screen 360° showcase!
+    // Golden spotlight halo attached directly to camera so it ALWAYS faces the viewer behind the spinning tool!
     this.showcaseRingOuter = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.008, 8, 32),
-      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.82 })
+      new THREE.TorusGeometry(0.38, 0.01, 8, 36),
+      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.84 })
     );
     this.showcaseRingInner = new THREE.Mesh(
-      new THREE.TorusGeometry(0.21, 0.006, 8, 24),
+      new THREE.TorusGeometry(0.29, 0.007, 8, 28),
       new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 })
     );
     this.showcaseHalo.add(this.showcaseRingOuter, this.showcaseRingInner);
     const sparkleMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI * 2) / 8;
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), sparkleMat);
-      star.position.set(Math.cos(a) * 0.28, Math.sin(a) * 0.28, 0);
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.02, 0), sparkleMat);
+      star.position.set(Math.cos(a) * 0.38, Math.sin(a) * 0.38, 0);
       this.showcaseRingOuter.add(star);
     }
-    this.showcaseHalo.position.set(0, 0.08, -0.06);
+    this.showcaseHalo.position.set(0, -0.04, -1.24);
     this.showcaseHalo.visible = false;
-    this.showcaseLight = new THREE.PointLight('#fef08a', 0, 2.2);
-    this.showcaseLight.position.set(0, 0.2, 0.35);
-    this.toolPivot.add(this.showcaseHalo, this.showcaseLight);
+    this.showcaseLight = new THREE.PointLight('#fef08a', 0, 2.8);
+    this.showcaseLight.position.set(0, 0.14, -0.35);
+    this.camera.add(this.showcaseHalo, this.showcaseLight);
 
     this.refreshToolViewmodel();
   }
@@ -2469,6 +2482,7 @@ export class EscapeWorld3D {
     this.toolPivot.position.set(0.42, -0.34, -0.62);
     this.toolPivot.rotation.set(0, 0, 0);
     this.toolPivot.scale.setScalar(1);
+    this.toolOffsetGroup.position.set(0, 0, 0);
     if (this.showcaseHalo) this.showcaseHalo.visible = false;
     if (this.showcaseLight) this.showcaseLight.intensity = 0;
   }
@@ -3403,6 +3417,9 @@ export class EscapeWorld3D {
     this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.3);
     const nowSec = performance.now() * 0.001;
 
+    const activeList = this.toolSets?.[this.state.mode];
+    const activeTool = activeList?.[this.state.toolLevel];
+
     if (this.toolShowcaseTimer > 0 && !this.state.toolStowed && this.state.toolLevel > 0) {
       this.toolShowcaseTimer = Math.max(0, this.toolShowcaseTimer - dt);
       const elapsed = this.toolShowcaseDuration - this.toolShowcaseTimer;
@@ -3420,24 +3437,38 @@ export class EscapeWorld3D {
         blend = 1 - u * u * (3 - 2 * u);
       }
 
-      const floatY = Math.sin(elapsed * 4.2) * 0.024 * blend;
+      // Auto-frame every tool by its exact 3D bounding sphere so tall staffs & wide props NEVER clip!
+      const bounds = activeTool ? this.toolBounds.get(activeTool) : undefined;
+      const targetScale = bounds ? Math.max(0.54, Math.min(1.45, 0.27 / bounds.radius)) : 1.0;
+      const floatY = Math.sin(elapsed * 4.2) * 0.02 * blend;
+
       this.toolPivot.position.set(
         0.42 * (1 - blend),
-        -0.34 + 0.25 * blend + floatY,
-        -0.62 + 0.1 * blend
+        -0.34 + 0.3 * blend + floatY,
+        -0.62 - 0.3 * blend
       );
-      this.toolPivot.scale.setScalar(1 + 0.38 * blend);
+      this.toolPivot.scale.setScalar(1 + (targetScale - 1) * blend);
+      if (bounds) {
+        this.toolOffsetGroup.position.set(
+          -bounds.center.x * blend,
+          -bounds.center.y * blend,
+          -bounds.center.z * blend
+        );
+      } else {
+        this.toolOffsetGroup.position.set(0, 0, 0);
+      }
 
-      // Full graceful 360° hero spin during the center spotlight window
+      // Full graceful 360° hero spin around the tool's true geometric center
       const spinProgress = Math.max(0, Math.min(1, (elapsed - enterDur * 0.4) / (holdEnd - enterDur * 0.2)));
       const smoothSpin = spinProgress * spinProgress * (3 - 2 * spinProgress);
-      this.toolPivot.rotation.set(0.08 * blend, smoothSpin * Math.PI * 2, 0.06 * Math.sin(elapsed * 3.2) * blend);
+      this.toolPivot.rotation.set(0.06 * blend, smoothSpin * Math.PI * 2, 0.05 * Math.sin(elapsed * 3.2) * blend);
 
       this.showcaseHalo.visible = blend > 0.05;
+      this.showcaseHalo.position.set(0, -0.04 + floatY * 0.5, -1.24);
       this.showcaseHalo.scale.setScalar(Math.max(0.01, blend));
       this.showcaseRingOuter.rotation.z += dt * 1.8;
       this.showcaseRingInner.rotation.z -= dt * 2.6;
-      this.showcaseLight.intensity = 2.6 * blend;
+      this.showcaseLight.intensity = 2.8 * blend;
 
       if (this.toolShowcaseTimer <= 0) {
         this.resetToolPivotPose();
@@ -3458,10 +3489,9 @@ export class EscapeWorld3D {
       this.toolPivot.position.x = 0.42;
       this.toolPivot.position.y = -0.34;
       this.toolPivot.scale.setScalar(1);
+      this.toolOffsetGroup.position.set(0, 0, 0);
     }
 
-    const activeList = this.toolSets?.[this.state.mode];
-    const activeTool = activeList?.[this.state.toolLevel];
     animateHeldTool(activeTool, dt, nowSec);
   }
 
