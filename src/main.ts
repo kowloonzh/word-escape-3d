@@ -402,9 +402,8 @@ function closeShopModal(fromHostGesture = false): void {
 function closeWordBoostModal(fromHostGesture = false): void {
   const flushedReward = wordEngine.close(true);
   screenWordBoost.classList.add('hidden');
-  if (!world) return;
   if (flushedReward) {
-    if (world.state.screen === 'playing') {
+    if (world && world.state.screen === 'playing') {
       world.restorePointerLockIfNeeded();
     }
     syncHudToPhones();
@@ -414,10 +413,10 @@ function closeWordBoostModal(fromHostGesture = false): void {
     renderVictory();
   } else if (!screenWordBook.classList.contains('hidden')) {
     renderWordBook();
-  } else if (bustedPending) {
+  } else if (world && bustedPending) {
     world.setScreen('busted');
     screenBusted.classList.remove('hidden');
-  } else if (world.state.screen === 'word_boost') {
+  } else if (world && world.state.screen === 'word_boost') {
     world.setScreen('playing');
     if (fromHostGesture) world.restorePointerLockIfNeeded();
   }
@@ -1028,18 +1027,40 @@ function renderWordBook(): void {
     wbTitle.textContent = `📕 错词本 · 未掌握默写词汇 (${unmastered.length} 词)`;
     wbTabs.innerHTML = '';
     wbTabs.classList.add('hidden');
-    wbMistakesBar.classList.remove('hidden');
+    wbMistakesBar.className = 'wb-mistakes-bar';
     if (unmastered.length === 0) {
-      wbMistakesBar.innerHTML = `<span>🎉 太棒了！目前没有未掌握的错词，继续闯关吧！</span>`;
+      const curUnit = getUnitDef(selectedUnitId);
+      wbMistakesBar.innerHTML = `
+        <span>🎉 太棒了！目前没有未掌握的错词，可随时前往词库一键复习全部单词！</span>
+        <div class="dictation-bar-actions">
+          <button class="btn-comic-primary small" id="btn-wb-go-unit">📖 复习 ${curUnit.unitLabel} 全部词库 (${curUnit.words.length}词)</button>
+        </div>
+      `;
+      document.getElementById('btn-wb-go-unit')?.addEventListener('click', () => {
+        wordBookUnitId = selectedUnitId;
+        wordBookFilter = 'all';
+        renderWordBook();
+      });
       return;
     }
+    const extraAllBtn =
+      unmastered.length > 8
+        ? `<button class="btn-comic-secondary small" id="btn-drill-all-mistakes">🔁 默写全部错词 (${unmastered.length}词)</button>`
+        : '';
     wbMistakesBar.innerHTML = `
       <span>📕 共记录 <strong>${unmastered.length}</strong> 个易错/待默写词汇（独立默对一次即自动移出错词本！）</span>
-      <button class="btn-comic-primary small" id="btn-drill-mistakes">⚡ 专项默写错词 (${Math.min(8, unmastered.length)}词)</button>
+      <div class="dictation-bar-actions">
+        <button class="btn-comic-primary small" id="btn-drill-mistakes">⚡ 专项默写错词 (${Math.min(8, unmastered.length)}词)</button>
+        ${extraAllBtn}
+      </div>
     `;
     document.getElementById('btn-drill-mistakes')?.addEventListener('click', () => {
       const ids = unmastered.slice(0, 8).map((w) => w.id);
       wordEngine.startDictationDrill(ids, '📕 错词本专项默写');
+    });
+    document.getElementById('btn-drill-all-mistakes')?.addEventListener('click', () => {
+      const ids = unmastered.map((w) => w.id);
+      wordEngine.startDictationDrill(ids, '📕 全部错词专项默写');
     });
     for (const w of unmastered) {
       const p = wordEngine.getProgress(w.id);
@@ -1060,7 +1081,6 @@ function renderWordBook(): void {
   }
 
   wbTabs.classList.remove('hidden');
-  wbMistakesBar.classList.add('hidden');
   const unit = getUnitDef(wordBookUnitId);
   wbTitle.textContent = unit.isRevision
     ? `📖 ${unit.gradeLabel} · ${unit.unitLabel} ${unit.titleEn} (精选${unit.words.length}词 + 自动优先抽查错词本)`
@@ -1082,7 +1102,64 @@ function renderWordBook(): void {
     wbTabs.appendChild(b);
   }
 
-  const words = wordBookFilter === 'all' ? unit.words : getUnitLevelDef(wordBookUnitId, wordBookFilter).words;
+  const activeLv = wordBookFilter === 'all' ? null : getUnitLevelDef(wordBookUnitId, wordBookFilter);
+  const words = activeLv ? activeLv.words : unit.words;
+  const scopeLabel = activeLv ? activeLv.lesson : `全部 ${unit.unitLabel}`;
+  const scopeMissed = words.filter((w) => {
+    const p = wordEngine.getProgress(w.id);
+    return Boolean(p.needsDictation) || p.mistakes > 0;
+  });
+  const passedCount = words.filter((w) => {
+    const p = wordEngine.getProgress(w.id);
+    return !p.needsDictation && ((p.dictationPasses && p.dictationPasses > 0) || p.masteredCount > 0);
+  }).length;
+
+  if (words.length > 0) {
+    wbMistakesBar.className = 'wb-mistakes-bar review-bar';
+    const missedBtnHtml =
+      scopeMissed.length > 0 && scopeMissed.length < words.length
+        ? `<button class="btn-comic-secondary small" id="btn-wb-drill-missed">📕 只默本组错词 (${scopeMissed.length}词)</button>`
+        : '';
+    const randomBtnHtml =
+      words.length > 10
+        ? `<button class="btn-comic-secondary small" id="btn-wb-drill-random">🎲 随机抽默 10 词</button>`
+        : '';
+    wbMistakesBar.innerHTML = `
+      <span>📖 <strong>${unit.unitLabel} · ${scopeLabel}</strong>（共 ${words.length} 词，已掌握 ${passedCount} 词）· 点卡片听读音，或直接一键默写复习</span>
+      <div class="dictation-bar-actions">
+        ${missedBtnHtml}
+        ${randomBtnHtml}
+        <button class="btn-comic-primary small" id="btn-wb-drill-all">🔁 默写复习全部 (${words.length}词)</button>
+      </div>
+    `;
+    document.getElementById('btn-wb-drill-missed')?.addEventListener('click', () => {
+      wordEngine.startDictationDrill(
+        scopeMissed.map((w) => w.id),
+        `📕 ${unit.unitLabel} · ${scopeLabel} 错词复习`,
+        true
+      );
+    });
+    document.getElementById('btn-wb-drill-random')?.addEventListener('click', () => {
+      const pool = [...words];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      wordEngine.startDictationDrill(
+        pool.slice(0, 10).map((w) => w.id),
+        `🎲 ${unit.unitLabel} · ${scopeLabel} 随机抽默 10 词`
+      );
+    });
+    document.getElementById('btn-wb-drill-all')?.addEventListener('click', () => {
+      wordEngine.startDictationDrill(
+        words.map((w) => w.id),
+        `🔁 ${unit.unitLabel} · ${scopeLabel} 全部复习`,
+        true
+      );
+    });
+  } else {
+    wbMistakesBar.classList.add('hidden');
+  }
   for (const w of words) {
     const p = wordEngine.getProgress(w.id);
     const stageBadge = p.needsDictation
@@ -1130,34 +1207,45 @@ function renderVictory(restartEyeCare = false): void {
     victoryNextLabel = `🔄 Replay ${lv.lesson}`;
   }
 
-  // Final Level Dictation Scorecard + One-Click Mistake Re-Test!
+  // Final Level Dictation Scorecard + One-Click Mistake Re-Test & Full-Level Review!
   const summary = wordEngine.getLastExamSummary();
+  const drillSummary = wordEngine.getLastDrillSummary();
   const hasLevelSummary = Boolean(summary && summary.unitId === curUnitId && summary.levelId === curLvId);
   const levelMissedWords = lv.words.filter((w) => wordEngine.getProgress(w.id).needsDictation);
   const origMissedIds = hasLevelSummary && summary ? summary.missedIds : [];
   const clearedRetestCount = origMissedIds.filter((id) => !wordEngine.getProgress(id).needsDictation).length;
-  const missedIds =
-    hasLevelSummary && summary && summary.missedIds.length > 0
-      ? summary.missedIds.filter((id) => wordEngine.getProgress(id).needsDictation)
-      : levelMissedWords.map((w) => w.id);
-
-  victoryDictationBar.classList.remove('hidden');
+  const missedSet = new Set<string>(levelMissedWords.map((w) => w.id));
   if (hasLevelSummary && summary) {
+    for (const id of summary.missedIds) {
+      if (wordEngine.getProgress(id).needsDictation) missedSet.add(id);
+    }
+  }
+  const missedIds = Array.from(missedSet);
+  const allLevelWordIds = lv.words.map((w) => w.id);
+  const fullReviewBadge =
+    drillSummary && drillSummary.missedIds.length === 0 && drillSummary.total >= allLevelWordIds.length
+      ? `<span class="retest-cleared-note">✅ 本轮全词复习全对 (${drillSummary.passedCount}/${drillSummary.total})</span>`
+      : '';
+
+  if (allLevelWordIds.length === 0) {
+    victoryDictationBar.classList.add('hidden');
+  } else if (hasLevelSummary && summary) {
     const passed = summary.firstTryPassedIds.length;
     const total = summary.total;
     const clearedBadge =
       clearedRetestCount > 0 ? `<span class="retest-cleared-note">✅ 已复默清零 ${clearedRetestCount} 词</span>` : '';
     if (missedIds.length === 0) {
       victoryDictationBar.className = 'dictation-summary-bar perfect';
-      if (clearedRetestCount > 0) {
-        victoryDictationBar.innerHTML = `
-          <div><strong>📊 关底默写验收：</strong> 首次一次通过 <strong>${passed} / ${total}</strong> 词 ${clearedBadge}</div>
-        `;
-      } else {
-        victoryDictationBar.innerHTML = `
-          <div><strong>🏆 关底默写全对！</strong> 一次独立默写通过 <strong>${passed} / ${total}</strong> 词！太厉害啦！</div>
-        `;
-      }
+      const statusHtml =
+        clearedRetestCount > 0
+          ? `<div><strong>📊 关底默写验收：</strong> 首次一次通过 <strong>${passed} / ${total}</strong> 词 ${clearedBadge}${fullReviewBadge}</div>`
+          : `<div><strong>🏆 关底默写全对！</strong> 一次独立默写通过 <strong>${passed} / ${total}</strong> 词！太厉害啦！${fullReviewBadge}</div>`;
+      victoryDictationBar.innerHTML = `
+        ${statusHtml}
+        <div class="dictation-bar-actions">
+          <button class="btn-comic-primary small" id="btn-review-all-level">🔁 再次复习本关全部 ${allLevelWordIds.length} 词</button>
+        </div>
+      `;
     } else {
       const missedLabels = missedIds
         .map((id) => findWordById(id)?.en)
@@ -1169,24 +1257,44 @@ function renderVictory(restartEyeCare = false): void {
           <strong>📊 关底默写验收：一次通过 ${passed} / ${total} 词</strong>${clearedBadge}
           <div class="dictation-missed-list">📕 未掌握（已自动记入错词本）：${missedLabels}</div>
         </div>
-        <button class="btn-comic-primary small" id="btn-retest-missed">🔁 立刻复默这 ${missedIds.length} 词</button>
+        <div class="dictation-bar-actions">
+          <button class="btn-comic-primary small" id="btn-retest-missed">🔁 立刻复默这 ${missedIds.length} 词</button>
+          <button class="btn-comic-secondary small" id="btn-review-all-level">📝 复习本关全部 ${allLevelWordIds.length} 词</button>
+        </div>
       `;
-      document.getElementById('btn-retest-missed')?.addEventListener('click', () => {
-        wordEngine.startDictationDrill(missedIds, '🔁 复默本关未掌握词汇');
-      });
     }
   } else if (missedIds.length > 0) {
+    const missedLabels = missedIds
+      .map((id) => findWordById(id)?.en)
+      .filter(Boolean)
+      .join(' · ');
     victoryDictationBar.className = 'dictation-summary-bar has-missed';
     victoryDictationBar.innerHTML = `
-      <div><strong>📕 本关还有 ${missedIds.length} 个待巩固默写词</strong></div>
-      <button class="btn-comic-primary small" id="btn-retest-missed">🔁 复默这 ${missedIds.length} 词</button>
+      <div>
+        <strong>📕 本关还有 ${missedIds.length} 个待巩固默写词</strong>
+        <div class="dictation-missed-list">📕 未掌握（已自动记入错词本）：${missedLabels}</div>
+      </div>
+      <div class="dictation-bar-actions">
+        <button class="btn-comic-primary small" id="btn-retest-missed">🔁 复默这 ${missedIds.length} 词</button>
+        <button class="btn-comic-secondary small" id="btn-review-all-level">📝 复习本关全部 ${allLevelWordIds.length} 词</button>
+      </div>
     `;
-    document.getElementById('btn-retest-missed')?.addEventListener('click', () => {
-      wordEngine.startDictationDrill(missedIds, '🔁 复默本关未掌握词汇');
-    });
   } else {
-    victoryDictationBar.classList.add('hidden');
+    victoryDictationBar.className = 'dictation-summary-bar perfect';
+    victoryDictationBar.innerHTML = `
+      <div><strong>✅ 本关单词已全部掌握！</strong> 可随时重新默写巩固全部词汇 ${fullReviewBadge}</div>
+      <div class="dictation-bar-actions">
+        <button class="btn-comic-primary small" id="btn-review-all-level">🔁 再次复习本关全部 ${allLevelWordIds.length} 词</button>
+      </div>
+    `;
   }
+
+  document.getElementById('btn-retest-missed')?.addEventListener('click', () => {
+    wordEngine.startDictationDrill(missedIds, '🔁 复默本关未掌握词汇');
+  });
+  document.getElementById('btn-review-all-level')?.addEventListener('click', () => {
+    wordEngine.startDictationDrill(allLevelWordIds, `🔁 ${lv.lesson} 全部词汇复习`, true);
+  });
 
   victoryReportGrid.innerHTML = '';
   // Put missed / needs-dictation words at the top so kids see them immediately without scrolling!

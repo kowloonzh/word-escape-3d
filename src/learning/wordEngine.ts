@@ -37,6 +37,14 @@ export interface DictationExamSummary {
   missedIds: string[];
 }
 
+export interface DictationDrillSummary {
+  label: string;
+  total: number;
+  passedCount: number;
+  missedIds: string[];
+  completedAt: number;
+}
+
 const STORAGE_KEY = 'word_escape_3d_learning_v1';
 const LEGACY_STORAGE_KEY = 'escape_to_chengdu_learning_v1';
 const CROSS_REVIEW_KEY = 'word_escape_3d_cross_review_v1';
@@ -438,6 +446,7 @@ export class ProgressiveWordEngine {
   private progress: Record<string, WordProgress> = {};
   private active: ActiveChallenge | null = null;
   private lastExamSummary: DictationExamSummary | null = null;
+  private lastDrillSummary: DictationDrillSummary | null = null;
   /** Words missed/hinted in the current level's final_escape exam (Esc + reopen cannot wash mistakes!) */
   private levelExamTaintedIds = new Set<string>();
   /** Frozen final_escape queue until the exam completes or level changes (prevents Esc rerolling). */
@@ -543,6 +552,10 @@ export class ProgressiveWordEngine {
     return this.lastExamSummary;
   }
 
+  public getLastDrillSummary(): DictationDrillSummary | null {
+    return this.lastDrillSummary;
+  }
+
   /** All words currently logged in 📕 错词本 (failed dictation or has unrecovered mistakes) */
   public getUnmasteredWords(unitId?: UnitId): UnitWord[] {
     const pool = unitId ? getUnitDef(unitId).words : ALL_WORDS;
@@ -561,11 +574,13 @@ export class ProgressiveWordEngine {
     return list;
   }
 
-  /** Start a focused independent dictation drill (used by Victory Re-test & 📕 错词本) */
-  public startDictationDrill(wordIds: string[], rewardLabel: string): void {
+  /** Start a focused independent dictation drill (used by Victory Re-test, Full Review & Word Book) */
+  public startDictationDrill(wordIds: string[], rewardLabel: string, shuffleOrder = false): void {
     this.clearTimers();
-    const queue = wordIds.map((id) => findWordById(id)).filter((w): w is UnitWord => Boolean(w));
-    if (queue.length === 0) return;
+    const uniqueIds = Array.from(new Set(wordIds));
+    const matched = uniqueIds.map((id) => findWordById(id)).filter((w): w is UnitWord => Boolean(w));
+    if (matched.length === 0) return;
+    const queue = shuffleOrder ? shuffle(matched) : matched;
     this.launchDictationQueue(queue, 'dictation_review', rewardLabel);
   }
 
@@ -637,12 +652,14 @@ export class ProgressiveWordEngine {
     this.currentLevelId = levelId;
     this.levelExamTaintedIds.clear();
     this.pendingExamWordIds = null;
+    this.lastDrillSummary = null;
   }
 
   public setLevel(levelId: LevelId): void {
     this.currentLevelId = levelId;
     this.levelExamTaintedIds.clear();
     this.pendingExamWordIds = null;
+    this.lastDrillSummary = null;
   }
 
   public getUnitId(): UnitId {
@@ -1406,8 +1423,17 @@ export class ProgressiveWordEngine {
           firstTryPassedIds: [...(ch.examPassedIds || [])],
           missedIds: [...(ch.examMissedIds || [])]
         };
+        this.lastDrillSummary = null;
         this.pendingExamWordIds = null;
         this.levelExamTaintedIds.clear();
+      } else if (ch.rewardType === 'dictation_review') {
+        this.lastDrillSummary = {
+          label: ch.rewardLabel,
+          total: ch.wordQueue.length,
+          passedCount: (ch.examPassedIds || []).length,
+          missedIds: [...(ch.examMissedIds || [])],
+          completedAt: Date.now()
+        };
       }
     }
 
