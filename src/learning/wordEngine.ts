@@ -35,6 +35,8 @@ export interface DictationExamSummary {
   total: number;
   firstTryPassedIds: string[];
   missedIds: string[];
+  /** Words passed using 💡 Hint without typing a wrong letter (semi-mastered, gentler badge!) */
+  hintOnlyIds: string[];
 }
 
 export interface DictationDrillSummary {
@@ -419,6 +421,7 @@ interface ActiveChallenge {
   dictationMode?: boolean;
   examPassedIds?: string[];
   examMissedIds?: string[];
+  examHintOnlyIds?: string[];
   sentence?: UnitSentence;
   stage: WordStage;
   verifyStep: number;
@@ -434,6 +437,7 @@ interface ActiveChallenge {
   mistakeRecordedSlots: Set<number>;
   selectedIndices: number[];
   usedHint: boolean;
+  usedWrongLetter?: boolean;
   hadMistake: boolean;
   errorFlash: boolean;
   solved: boolean;
@@ -595,6 +599,7 @@ export class ProgressiveWordEngine {
       dictationMode: true,
       examPassedIds: [],
       examMissedIds: [],
+      examHintOnlyIds: [],
       stage: 4,
       verifyStep: 1,
       verifyTotal: queue.length,
@@ -869,7 +874,7 @@ export class ProgressiveWordEngine {
     this.emit();
   }
 
-  public startBoost(rewardType: BoostRewardType, rewardLabel: string, maxChapter = 4): void {
+  public startBoost(rewardType: BoostRewardType, rewardLabel: string, maxChapter = 4, forcedWordId?: string): void {
     this.clearTimers();
 
     if (rewardType === 'final_escape') {
@@ -1023,8 +1028,22 @@ export class ProgressiveWordEngine {
       return;
     }
 
-    const preferWeak = rewardType === 'escape_guard' || rewardType === 'tool_boost';
-    const wordA = this.pickNextWord(preferWeak, maxChapter, undefined, rewardType === 'energy');
+    const preferWeak =
+      rewardType === 'escape_guard' ||
+      rewardType === 'tool_boost' ||
+      rewardType === 'pvz_shield' ||
+      rewardType === 'pvz_revive' ||
+      rewardType === 'rogue_take_all' ||
+      rewardType === 'rogue_chest' ||
+      rewardType === 'rogue_revive';
+    const allowCross =
+      rewardType === 'energy' ||
+      rewardType === 'pvz_sun' ||
+      rewardType === 'rogue_nova' ||
+      rewardType === 'rogue_reroll';
+    const forcedWord = forcedWordId ? findWordById(forcedWordId) : undefined;
+    const wordA = forcedWord || this.pickNextWord(preferWeak, maxChapter, undefined, allowCross);
+    if (forcedWord) this.rememberRecentWord(forcedWord.id);
     const progA = this.getProgress(wordA.id);
     const stageA: WordStage = progA.stage;
 
@@ -1242,6 +1261,7 @@ export class ProgressiveWordEngine {
       }
     } else {
       ch.hadMistake = true;
+      ch.usedWrongLetter = true;
       ch.errorFlash = true;
       // Never leak full spelling via syllables during independent dictation!
       ch.hintText = ch.dictationMode
@@ -1368,10 +1388,14 @@ export class ProgressiveWordEngine {
         ch.rewardType === 'final_escape' && Boolean(finishedWord && this.levelExamTaintedIds.has(finishedWord.id));
       const effectiveHadMistake = ch.hadMistake || taintedInFinalExam;
       const cleanFirstTry = !effectiveHadMistake && !ch.usedHint;
+      const isHintOnly = !cleanFirstTry && ch.usedHint && !ch.usedWrongLetter;
       if (finishedWord) {
         this.recordWordProgress(finishedWord, effectiveHadMistake, ch.usedHint, true);
         if (cleanFirstTry) ch.examPassedIds?.push(finishedWord.id);
-        else ch.examMissedIds?.push(finishedWord.id);
+        else {
+          ch.examMissedIds?.push(finishedWord.id);
+          if (isHintOnly) ch.examHintOnlyIds?.push(finishedWord.id);
+        }
       }
 
       const nextIdx = ch.queueIndex + 1;
@@ -1403,6 +1427,7 @@ export class ProgressiveWordEngine {
           ch.selectedIndices = [];
           ch.hadMistake = false;
           ch.usedHint = false;
+          ch.usedWrongLetter = false;
           ch.errorFlash = false;
           ch.hintText = undefined;
           ch.micListening = false;
@@ -1421,7 +1446,8 @@ export class ProgressiveWordEngine {
           levelId: this.currentLevelId,
           total: ch.wordQueue.length,
           firstTryPassedIds: [...(ch.examPassedIds || [])],
-          missedIds: [...(ch.examMissedIds || [])]
+          missedIds: [...(ch.examMissedIds || [])],
+          hintOnlyIds: [...(ch.examHintOnlyIds || [])]
         };
         this.lastDrillSummary = null;
         this.pendingExamWordIds = null;

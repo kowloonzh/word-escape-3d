@@ -8,9 +8,12 @@ import type {
 import {
   ALL_UNITS,
   findWordById,
+  getGameEngineMeta,
   getUnitDef,
+  getUnitGameEngine,
   getUnitLevelDef,
   isValidUnitId,
+  type GameEngineType,
   type LevelId,
   type UnitId
 } from './data/curriculum.js';
@@ -21,11 +24,53 @@ import {
   type EscapeState,
   type WallClueDef
 } from './game/escapeWorld.js';
+import { PLANT_CARDS, PvzGameEngine, type PvzHudSnapshot } from './game/pvzGame.js';
+import { RoguelikeGameEngine, type RogueHudSnapshot, type RogueSkillId } from './game/roguelikeGame.js';
 import { sfx } from './game/sfx.js';
 import { ProgressiveWordEngine, speech } from './learning/wordEngine.js';
 
 const mount = document.getElementById('world-mount')!;
+const arcadeMount = document.getElementById('arcade-mount')!;
 const hudLayer = document.getElementById('hud-layer')!;
+const pvzHud = document.getElementById('pvz-hud')!;
+const rogueHud = document.getElementById('rogue-hud')!;
+
+// PVZ HUD Elements
+const pvzSunVal = document.getElementById('pvz-sun-val')!;
+const pvzCards = document.getElementById('pvz-cards')!;
+const btnPvzShovel = document.getElementById('btn-pvz-shovel')!;
+const btnPvzSunBoost = document.getElementById('btn-pvz-sun-boost') as HTMLButtonElement;
+const btnPvzPlantFood = document.getElementById('btn-pvz-plantfood') as HTMLButtonElement;
+const btnPvzShield = document.getElementById('btn-pvz-shield') as HTMLButtonElement;
+const pvzWaveText = document.getElementById('pvz-wave-text')!;
+const pvzWaveFill = document.getElementById('pvz-wave-fill')!;
+const pvzBanner = document.getElementById('pvz-banner')!;
+const pvzToast = document.getElementById('pvz-toast')!;
+
+// Roguelike HUD & Level-Up Elements
+const rogueXpFill = document.getElementById('rogue-xp-fill')!;
+const rogueLvBadge = document.getElementById('rogue-lv-badge')!;
+const rogueHeroPill = document.getElementById('rogue-hero-pill')!;
+const rogueHpFill = document.getElementById('rogue-hp-fill')!;
+const rogueHpText = document.getElementById('rogue-hp-text')!;
+const rogueKillsPill = document.getElementById('rogue-kills-pill')!;
+const rogueTimerPill = document.getElementById('rogue-timer-pill')!;
+const rogueBossBar = document.getElementById('rogue-boss-bar')!;
+const rogueBossName = document.getElementById('rogue-boss-name')!;
+const rogueBossFill = document.getElementById('rogue-boss-fill')!;
+const rogueSkillsRow = document.getElementById('rogue-skills-row')!;
+const rogueBanner = document.getElementById('rogue-banner')!;
+const btnRogueNova = document.getElementById('btn-rogue-nova') as HTMLButtonElement;
+const screenRogueLevelUp = document.getElementById('screen-rogue-levelup')!;
+const rogueLuTitle = document.getElementById('rogue-lu-title')!;
+const rogueLuCards = document.getElementById('rogue-lu-cards')!;
+const screenArcadeRevive = document.getElementById('screen-arcade-revive')!;
+const arcadeReviveIcon = document.getElementById('arcade-revive-icon')!;
+const arcadeReviveTitle = document.getElementById('arcade-revive-title')!;
+const arcadeReviveDesc = document.getElementById('arcade-revive-desc')!;
+const screenArcadeExamReady = document.getElementById('screen-arcade-exam-ready')!;
+const titleEngineBadge = document.getElementById('title-engine-badge')!;
+const titleControlsGrid = document.getElementById('title-controls-grid')!;
 
 // Screens
 const screenTitle = document.getElementById('screen-title')!;
@@ -166,6 +211,12 @@ let wordBookFilter: LevelId | 'all' = selectedLevelId;
 
 let ws: WebSocket | null = null;
 let world: EscapeWorld3D | null = null;
+let pvzEngine: PvzGameEngine | null = null;
+let rogueEngine: RoguelikeGameEngine | null = null;
+let activeEngine: GameEngineType = 'escape3d';
+let arcadeExamPending = false;
+let lastRogueLevelUpKey = '';
+let lastPvzCardsKey = '';
 let bustedPending = false;
 let activeClue: WallClueDef | null = null;
 let clueOpenedAt = 0;
@@ -234,8 +285,25 @@ function hideAllModals(): void {
   screenWordBook.classList.add('hidden');
   screenFlight.classList.add('hidden');
   screenVictory.classList.add('hidden');
+  screenRogueLevelUp.classList.add('hidden');
+  screenArcadeRevive.classList.add('hidden');
+  screenArcadeExamReady.classList.add('hidden');
   titleQrPopover.classList.add('hidden');
   activeClue = null;
+}
+
+function stopArcadeEngines(): void {
+  pvzEngine?.stop();
+  rogueEngine?.stop();
+  arcadeExamPending = false;
+  lastRogueLevelUpKey = '';
+  lastPvzCardsKey = '';
+  pvzHud.classList.add('hidden');
+  rogueHud.classList.add('hidden');
+  arcadeMount.classList.add('hidden');
+  screenRogueLevelUp.classList.add('hidden');
+  screenArcadeRevive.classList.add('hidden');
+  screenArcadeExamReady.classList.add('hidden');
 }
 
 function resetVictoryScroll(): void {
@@ -252,8 +320,8 @@ function finishFlightToVictory(): void {
   renderVictory(true);
   screenVictory.classList.remove('hidden');
   resetVictoryScroll();
-  const curUnitId = world?.state.unitId || selectedUnitId;
-  const curLvId = world?.state.levelId || selectedLevelId;
+  const curUnitId = activeEngine === 'escape3d' ? world?.state.unitId || selectedUnitId : selectedUnitId;
+  const curLvId = activeEngine === 'escape3d' ? world?.state.levelId || selectedLevelId : selectedLevelId;
   const lv = getUnitLevelDef(curUnitId, curLvId);
   speech.speak(lv.flight.victorySpeak, 0.84);
   syncHudToPhones([60, 40, 60, 40, 140]);
@@ -261,8 +329,8 @@ function finishFlightToVictory(): void {
 
 function startFlightCutscene(): void {
   hideAllModals();
-  const curUnitId = world?.state.unitId || selectedUnitId;
-  const curLvId = world?.state.levelId || selectedLevelId;
+  const curUnitId = activeEngine === 'escape3d' ? world?.state.unitId || selectedUnitId : selectedUnitId;
+  const curLvId = activeEngine === 'escape3d' ? world?.state.levelId || selectedLevelId : selectedLevelId;
   const fl = getUnitLevelDef(curUnitId, curLvId).flight;
 
   screenFlight.classList.remove('hidden');
@@ -403,7 +471,7 @@ function closeWordBoostModal(fromHostGesture = false): void {
   const flushedReward = wordEngine.close(true);
   screenWordBoost.classList.add('hidden');
   if (flushedReward) {
-    if (world && world.state.screen === 'playing') {
+    if (activeEngine === 'escape3d' && world && world.state.screen === 'playing') {
       world.restorePointerLockIfNeeded();
     }
     syncHudToPhones();
@@ -413,6 +481,14 @@ function closeWordBoostModal(fromHostGesture = false): void {
     renderVictory();
   } else if (!screenWordBook.classList.contains('hidden')) {
     renderWordBook();
+  } else if (activeEngine !== 'escape3d') {
+    if (arcadeExamPending) {
+      screenArcadeExamReady.classList.remove('hidden');
+    } else if (activeEngine === 'pvz') {
+      pvzEngine?.resumeFromCancelledWordBoost();
+    } else if (activeEngine === 'roguelike') {
+      rogueEngine?.resumeFromCancelledWordBoost();
+    }
   } else if (world && bustedPending) {
     world.setScreen('busted');
     screenBusted.classList.remove('hidden');
@@ -450,10 +526,178 @@ function selectLevel(levelId: LevelId): void {
   refreshMasteryUI();
 }
 
+function renderPvzHud(h: PvzHudSnapshot): void {
+  pvzSunVal.textContent = String(Math.floor(h.sun));
+  pvzWaveText.textContent = `Wave ${h.waveIndex}/${h.totalWaves} · ${h.zombiesDefeated}/${h.zombiesTotal}`;
+  pvzWaveFill.style.width = `${Math.round(h.progress01 * 100)}%`;
+
+  btnPvzShovel.classList.toggle('active', h.shovelActive);
+  btnPvzPlantFood.classList.toggle('active', h.plantFoodTargeting);
+  btnPvzSunBoost.disabled = h.sunBoostCooldown > 0;
+  btnPvzSunBoost.textContent =
+    h.sunBoostCooldown > 0 ? `☀️ 冷却 ${Math.ceil(h.sunBoostCooldown)}s` : '☀️ 免费+200阳光';
+  btnPvzPlantFood.disabled = h.plantFoodCooldown > 0;
+  btnPvzPlantFood.textContent = h.plantFoodTargeting
+    ? '⚡ 点草坪植物放招!'
+    : h.plantFoodCooldown > 0
+      ? `⚡ 能量豆 ${Math.ceil(h.plantFoodCooldown)}s`
+      : '⚡ 能量豆大招';
+  btnPvzShield.classList.toggle('hidden', !h.hasShieldedZombie);
+
+  pvzBanner.classList.toggle('hidden', !h.bannerText);
+  if (h.bannerText) {
+    pvzBanner.textContent = h.bannerText;
+    pvzBanner.style.borderColor = h.bannerColor;
+    pvzBanner.style.color = h.bannerColor;
+  }
+  pvzToast.classList.toggle('hidden', !h.toastText);
+  if (h.toastText) pvzToast.textContent = h.toastText;
+
+  if (h.revivePromptOpen) {
+    arcadeReviveIcon.textContent = '🚜';
+    arcadeReviveTitle.textContent = '僵尸逼近家门啦！';
+    arcadeReviveDesc.textContent = '答对 1 道英语单词，立刻触发时光倒流击退全部僵尸并重置小推车！';
+    screenArcadeRevive.classList.remove('hidden');
+  } else if (activeEngine === 'pvz') {
+    screenArcadeRevive.classList.add('hidden');
+  }
+
+  const cardsKey = h.unlockedPlants.join(',');
+  if (cardsKey !== lastPvzCardsKey) {
+    lastPvzCardsKey = cardsKey;
+    pvzCards.innerHTML = '';
+    for (const card of PLANT_CARDS) {
+      if (!h.unlockedPlants.includes(card.kind)) continue;
+      const btn = document.createElement('button');
+      btn.className = 'pvz-card';
+      btn.dataset.kind = card.kind;
+      btn.title = `${card.nameEn} (${card.nameZh}) · ${card.descZh}`;
+      btn.innerHTML = `
+        <span class="pvz-card-emoji">${card.emoji}</span>
+        <span class="pvz-card-name">${card.nameZh}</span>
+        <span class="pvz-card-cost">☀️${card.cost}</span>
+        <div class="pvz-card-cd" style="height:0%"></div>
+      `;
+      btn.addEventListener('click', () => pvzEngine?.selectPlantCard(card.kind));
+      pvzCards.appendChild(btn);
+    }
+  }
+
+  pvzCards.querySelectorAll<HTMLButtonElement>('.pvz-card').forEach((btn) => {
+    const kind = btn.dataset.kind as keyof PvzHudSnapshot['cardCooldowns'];
+    const def = PLANT_CARDS.find((c) => c.kind === kind)!;
+    const cd = h.cardCooldowns[kind] || 0;
+    btn.classList.toggle('selected', h.selectedPlant === kind);
+    btn.classList.toggle('unaffordable', h.sun < def.cost || cd > 0);
+    const cdEl = btn.querySelector<HTMLElement>('.pvz-card-cd');
+    if (cdEl) {
+      cdEl.style.height = cd > 0 ? `${Math.min(100, Math.round((cd / def.cooldown) * 100))}%` : '0%';
+    }
+  });
+}
+
+function renderRogueHud(h: RogueHudSnapshot): void {
+  rogueHud.classList.toggle('theme-u1', h.unitId === 'g5a_u1');
+  rogueHud.classList.toggle('theme-u3', h.unitId === 'g5a_u3');
+  rogueHud.classList.toggle('theme-u7', h.unitId === 'g5a_u7');
+  const xpPct = Math.min(100, Math.round((h.xp / Math.max(1, h.xpNext)) * 100));
+  rogueXpFill.style.width = `${xpPct}%`;
+  rogueLvBadge.textContent = `LV.${h.heroLevel} · ${h.xp} / ${h.xpNext} XP`;
+
+  rogueHeroPill.textContent = `${h.heroNameZh} · ${h.lessonTitle.split(' · ')[0]}`;
+  const hpPct = Math.max(0, Math.min(100, Math.round((h.hp / Math.max(1, h.maxHp)) * 100)));
+  rogueHpFill.style.width = `${hpPct}%`;
+  rogueHpText.textContent = `${h.hp} / ${h.maxHp}`;
+  rogueKillsPill.textContent = `💥 ${h.kills} 击杀`;
+
+  const mm = String(Math.floor(h.elapsedSec / 60)).padStart(2, '0');
+  const ss = String(h.elapsedSec % 60).padStart(2, '0');
+  const rem = Math.max(0, h.bossSpawnSec - h.elapsedSec);
+  rogueTimerPill.textContent = h.bossActive
+    ? `👑 BOSS 决战中!`
+    : `⏱️ ${mm}:${ss} · Boss ${rem}s`;
+
+  rogueBossBar.classList.toggle('hidden', !h.bossActive);
+  rogueHud.classList.toggle('boss-active', h.bossActive);
+  if (h.bossActive) {
+    rogueBossName.textContent = `👑 ${h.bossNameZh} (${h.bossHp} / ${h.bossMaxHp})`;
+    rogueBossFill.style.width = `${Math.max(0, Math.round((h.bossHp / Math.max(1, h.bossMaxHp)) * 100))}%`;
+  }
+
+  btnRogueNova.disabled = h.novaCooldown > 0;
+  btnRogueNova.textContent =
+    h.novaCooldown > 0 ? `💥 核爆冷却 ${Math.ceil(h.novaCooldown)}s` : '💥 清屏核爆 [Space]';
+
+  rogueBanner.classList.toggle('hidden', !h.bannerText);
+  if (h.bannerText) {
+    rogueBanner.textContent = h.bannerText;
+    rogueBanner.style.borderColor = h.bannerColor;
+    rogueBanner.style.color = h.bannerColor;
+  }
+
+  const skillBadges: Array<{ id: RogueSkillId; icon: string }> = [
+    { id: 'blaster', icon: '🔱' },
+    { id: 'orbit', icon: '🔥' },
+    { id: 'lightning', icon: '⚡' },
+    { id: 'frost', icon: '❄️' },
+    { id: 'magnet', icon: '🧲' },
+    { id: 'vitality', icon: '❤️' }
+  ];
+  rogueSkillsRow.innerHTML = skillBadges
+    .filter((s) => h.skills[s.id] > 0)
+    .map((s) => `<span class="rogue-skill-chip">${s.icon} Lv.${h.skills[s.id]}</span>`)
+    .join('');
+
+  if (h.revivePromptOpen) {
+    arcadeReviveIcon.textContent = '❤️';
+    arcadeReviveTitle.textContent = '英雄倒下啦！免费满血复活！';
+    arcadeReviveDesc.textContent = '答对 1 道英语单词，立刻恢复满血 + 4 秒黄金无敌护盾！';
+    screenArcadeRevive.classList.remove('hidden');
+  } else if (activeEngine === 'roguelike') {
+    screenArcadeRevive.classList.add('hidden');
+  }
+
+  if (h.levelUpChoices && h.levelUpChoices.length > 0) {
+    screenRogueLevelUp.classList.remove('hidden');
+    rogueLuTitle.textContent = `🎉 升到 Lv.${h.heroLevel}！点 1 个免费拿走，或答 1 词全都要！`;
+    const luKey = h.levelUpChoices.map((c) => `${c.skillId}:${c.nextLevel}:${c.rarity}`).join('|');
+    if (luKey !== lastRogueLevelUpKey) {
+      lastRogueLevelUpKey = luKey;
+      rogueLuCards.innerHTML = '';
+      h.levelUpChoices.forEach((choice, idx) => {
+        const card = document.createElement('button');
+        card.className = `rogue-lu-card rarity-${choice.rarity}`;
+        const rarityTag = choice.rarity === 'epic' ? '🌟 传说 +2' : choice.rarity === 'rare' ? '💎 稀有 +2' : '⚡ 强化 +1';
+        card.innerHTML = `
+          <span class="rogue-lu-rarity">${rarityTag}</span>
+          <div class="rogue-lu-emoji">${choice.emoji}</div>
+          <div class="rogue-lu-name">${choice.nameZh}</div>
+          <div class="rogue-lu-en">${choice.nameEn} → Lv.${choice.nextLevel}</div>
+          <div class="rogue-lu-desc">${choice.descZh}</div>
+          <div class="rogue-lu-pick">点我免费拿 1 个</div>
+        `;
+        card.addEventListener('click', () => rogueEngine?.pickFreeUpgrade(idx));
+        rogueLuCards.appendChild(card);
+      });
+    }
+  } else {
+    lastRogueLevelUpKey = '';
+    screenRogueLevelUp.classList.add('hidden');
+  }
+}
+
+function launchArcadeFinalExam(): void {
+  arcadeExamPending = true;
+  screenArcadeExamReady.classList.add('hidden');
+  wordEngine.startBoost('final_escape', '🏆 关底终极独立默写验收！', 4);
+}
+
 function resetAndStartGame(unitId: UnitId = selectedUnitId, levelId: LevelId = selectedLevelId): void {
-  if (!world) return;
+  const engine = getUnitGameEngine(unitId);
+  if (engine === 'escape3d' && !world) return;
   selectedUnitId = unitId;
   selectedLevelId = levelId;
+  activeEngine = engine;
   try {
     localStorage.setItem('escape_chengdu_unit', unitId);
     localStorage.setItem('escape_chengdu_level', String(levelId));
@@ -465,8 +709,56 @@ function resetAndStartGame(unitId: UnitId = selectedUnitId, levelId: LevelId = s
   wordEngine.close();
   wordEngine.setUnitAndLevel(unitId, levelId);
   hideAllModals();
-  world.startNewGame(unitId, levelId);
-  syncHudToPhones([30]);
+  stopArcadeEngines();
+
+  if (engine === 'escape3d') {
+    world!.setSuspended(false);
+    world!.startNewGame(unitId, levelId);
+    syncHudToPhones([30]);
+    return;
+  }
+
+  // Suspend 3D Three.js renderer completely when entering 2D PVZ or Roguelike for silky 60fps!
+  if (world) {
+    world.cancelPendingEscapeTimer();
+    world.setScreen('title');
+    world.setSuspended(true);
+  }
+  screenTitle.classList.add('hidden');
+  hudLayer.classList.add('hidden');
+  arcadeMount.classList.remove('hidden');
+
+  if (engine === 'pvz') {
+    rogueEngine?.destroy();
+    rogueEngine = null;
+    if (!pvzEngine) {
+      pvzEngine = new PvzGameEngine(arcadeMount, {
+        onHudUpdate: (h) => renderPvzHud(h),
+        onRequestWordBoost: (rewardType, label, maxChapter, forcedWordId) => {
+          screenArcadeRevive.classList.add('hidden');
+          wordEngine.startBoost(rewardType, label, maxChapter ?? 4, forcedWordId);
+        },
+        onLevelComplete: () => launchArcadeFinalExam()
+      });
+    }
+    pvzHud.classList.remove('hidden');
+    pvzEngine.startLevel(unitId, levelId);
+  } else {
+    pvzEngine?.destroy();
+    pvzEngine = null;
+    if (!rogueEngine) {
+      rogueEngine = new RoguelikeGameEngine(arcadeMount, {
+        onHudUpdate: (h) => renderRogueHud(h),
+        onRequestWordBoost: (rewardType, label, maxChapter, forcedWordId) => {
+          screenArcadeRevive.classList.add('hidden');
+          wordEngine.startBoost(rewardType, label, maxChapter ?? 4, forcedWordId);
+        },
+        onLevelComplete: () => launchArcadeFinalExam()
+      });
+    }
+    rogueHud.classList.remove('hidden');
+    rogueEngine.startLevel(unitId, levelId);
+  }
 }
 
 function returnToTitle(): void {
@@ -474,10 +766,14 @@ function returnToTitle(): void {
   clearEyeTimer();
   wordEngine.close();
   hideAllModals();
+  stopArcadeEngines();
+  activeEngine = 'escape3d';
   if (world) {
     world.cancelPendingEscapeTimer();
+    world.setSuspended(false);
     world.setScreen('title');
   }
+  hudLayer.classList.add('hidden');
   screenTitle.classList.remove('hidden');
   refreshMasteryUI();
   syncHudToPhones();
@@ -496,6 +792,25 @@ const wordEngine = new ProgressiveWordEngine(
       if (!screenWordBook.classList.contains('hidden')) renderWordBook();
       syncHudToPhones([40, 40, 90]);
       return;
+    }
+    if (activeEngine !== 'escape3d') {
+      if (rewardType === 'final_escape') {
+        arcadeExamPending = false;
+        stopArcadeEngines();
+        startFlightCutscene();
+        refreshMasteryUI();
+        return;
+      }
+      if (rewardType.startsWith('pvz_')) {
+        pvzEngine?.applyWordReward(rewardType, wordEn);
+        refreshMasteryUI();
+        return;
+      }
+      if (rewardType.startsWith('rogue_')) {
+        rogueEngine?.applyWordReward(rewardType, wordEn);
+        refreshMasteryUI();
+        return;
+      }
     }
     if (rewardType === 'escape_guard') {
       bustedPending = false;
@@ -569,12 +884,21 @@ try {
 
 function refreshMasteryUI(): void {
   const unit = getUnitDef(selectedUnitId);
+  const engine = getUnitGameEngine(selectedUnitId);
+  const engineMeta = getGameEngineMeta(engine);
   const stats = wordEngine.getUnitStats(selectedUnitId);
   const pct = stats.maxStages > 0 ? Math.round((stats.totalStages / stats.maxStages) * 100) : 0;
 
+  titleEngineBadge.textContent = engineMeta.badgeText;
+  titleControlsGrid.innerHTML = engineMeta.controlsHtml;
   titleUnitBadge.textContent = unit.badgeText;
   titleMainHeading.innerHTML = unit.heroTitleHtml;
-  titleMainSub.textContent = unit.heroSub;
+  titleMainSub.textContent =
+    engine === 'pvz'
+      ? `🌻 植物大战僵尸单词守卫战：种向日葵收阳光、摆豌豆与寒冰射手守草坪，答单词领免费阳光、放能量豆大招、闪电破盾，通关独立默写验收！`
+      : engine === 'roguelike'
+        ? `⚡ 狂暴大冲关肉鸽割草：WASD 走位自动狂射清怪，每次升级暂停战局——免费选 1 个技能，或答 1 个单词免费「全都要」进化超武，打倒 Boss 迎接独立默写！`
+        : unit.heroSub;
   const unmasteredCount = wordEngine.getUnmasteredWords().length;
   btnWordBook.textContent =
     unmasteredCount > 0
@@ -589,10 +913,11 @@ function refreshMasteryUI(): void {
   for (const u of ALL_UNITS) {
     const uStats = wordEngine.getUnitStats(u.id);
     const uPct = uStats.maxStages > 0 ? Math.round((uStats.totalStages / uStats.maxStages) * 100) : 0;
+    const uMeta = getGameEngineMeta(getUnitGameEngine(u.id));
     const btn = document.createElement('button');
     const revCls = u.isRevision ? ' revision-tab' : '';
     btn.className = u.id === selectedUnitId ? `unit-tab-btn active${revCls}` : `unit-tab-btn${revCls}`;
-    btn.innerHTML = `${u.emoji} ${u.shortTitleZh} <span class="unit-tab-pct">${uPct}%</span>`;
+    btn.innerHTML = `${u.emoji} ${u.shortTitleZh} <span class="unit-mode-chip mode-${uMeta.id}">${uMeta.icon}${uMeta.shortLabelZh}</span> <span class="unit-tab-pct">${uPct}%</span>`;
     btn.addEventListener('click', () => selectUnit(u.id));
     unitSwitcher.appendChild(btn);
   }
@@ -603,14 +928,22 @@ function refreshMasteryUI(): void {
   document.getElementById('title-mastery-fill')!.style.width = `${pct}%`;
 
   const lvDef = getUnitLevelDef(selectedUnitId, selectedLevelId);
-  if (!btnStart.disabled) {
-    btnStart.textContent = `▶ Start ${unit.unitLabel} · Lv.${lvDef.id} ${lvDef.lesson}`;
-  }
+  const webglBlocked = engine === 'escape3d' && !world;
+  btnStart.disabled = webglBlocked;
+  btnStart.textContent = webglBlocked
+    ? '⚠️ WEBGL 3D UNAVAILABLE'
+    : `▶ 开始 ${engineMeta.icon}${engineMeta.shortLabelZh} · Lv.${lvDef.id} ${lvDef.lesson}`;
 
   levelSelector.innerHTML = '';
   for (const lv of unit.levels) {
     const ls = wordEngine.getLevelStats(lv.id, selectedUnitId);
     const theme = getSceneTheme(selectedUnitId, lv.id);
+    const sceneLabel =
+      engine === 'pvz'
+        ? `🌻 ${lv.id === 1 ? '基础草坪 (向日葵/豌豆/坚果)' : lv.id === 2 ? '解锁 ❄️ 寒冰射手' : lv.id === 3 ? '解锁 🍒 樱桃炸弹' : '全植物 + 终极 Boss 尸潮'}`
+        : engine === 'roguelike'
+          ? `⚡ 狂暴割草竞技场 · ${theme.sceneNameZh.split(' + ')[0]}`
+          : `🗺️ ${theme.sceneNameZh}`;
     const card = document.createElement('button');
     card.className = lv.id === selectedLevelId ? 'level-card selected' : 'level-card';
     card.innerHTML = `
@@ -618,7 +951,7 @@ function refreshMasteryUI(): void {
         <span>${lv.emoji} ${lv.titleZh}</span>
         <span class="level-card-pct">${ls.pct >= 100 ? '🏆 100%' : `${ls.pct}%`}</span>
       </div>
-      <div class="level-card-scene">🗺️ ${theme.sceneNameZh}</div>
+      <div class="level-card-scene">${sceneLabel}</div>
       <div class="level-card-words">${lv.subtitle}</div>
     `;
     card.addEventListener('click', () => selectLevel(lv.id));
@@ -627,6 +960,7 @@ function refreshMasteryUI(): void {
 }
 
 function renderHud(st: EscapeState): void {
+  if (activeEngine !== 'escape3d') return;
   const inGame = st.screen !== 'title';
   hudLayer.classList.toggle('hidden', !inGame);
   screenTitle.classList.toggle('hidden', st.screen !== 'title');
@@ -1185,8 +1519,8 @@ function renderWordBook(): void {
 }
 
 function renderVictory(restartEyeCare = false): void {
-  const curUnitId = world?.state.unitId || selectedUnitId;
-  const curLvId = world?.state.levelId || selectedLevelId;
+  const curUnitId = activeEngine === 'escape3d' ? world?.state.unitId || selectedUnitId : selectedUnitId;
+  const curLvId = activeEngine === 'escape3d' ? world?.state.levelId || selectedLevelId : selectedLevelId;
   const unit = getUnitDef(curUnitId);
   const lv = getUnitLevelDef(curUnitId, curLvId);
 
@@ -1213,6 +1547,7 @@ function renderVictory(restartEyeCare = false): void {
   const hasLevelSummary = Boolean(summary && summary.unitId === curUnitId && summary.levelId === curLvId);
   const levelMissedWords = lv.words.filter((w) => wordEngine.getProgress(w.id).needsDictation);
   const origMissedIds = hasLevelSummary && summary ? summary.missedIds : [];
+  const origHintOnlySet = new Set<string>(hasLevelSummary && summary ? summary.hintOnlyIds || [] : []);
   const clearedRetestCount = origMissedIds.filter((id) => !wordEngine.getProgress(id).needsDictation).length;
   const missedSet = new Set<string>(levelMissedWords.map((w) => w.id));
   if (hasLevelSummary && summary) {
@@ -1247,15 +1582,25 @@ function renderVictory(restartEyeCare = false): void {
         </div>
       `;
     } else {
-      const missedLabels = missedIds
+      const hintOnlyStill = missedIds.filter((id) => origHintOnlySet.has(id));
+      const trueWrongStill = missedIds.filter((id) => !origHintOnlySet.has(id));
+      const trueWrongLabels = trueWrongStill
         .map((id) => findWordById(id)?.en)
         .filter(Boolean)
         .join(' · ');
+      const hintOnlyLabels = hintOnlyStill
+        .map((id) => findWordById(id)?.en)
+        .filter(Boolean)
+        .join(' · ');
+      const detailLines = [
+        trueWrongLabels ? `<div class="dictation-missed-list">🔴 拼错（已入错词本）：${trueWrongLabels}</div>` : '',
+        hintOnlyLabels ? `<div class="dictation-hint-list">🟡 用了提示（半掌握，不看提示再默一次就稳啦！）：${hintOnlyLabels}</div>` : ''
+      ].join('');
       victoryDictationBar.className = 'dictation-summary-bar has-missed';
       victoryDictationBar.innerHTML = `
         <div>
-          <strong>📊 关底默写验收：一次通过 ${passed} / ${total} 词</strong>${clearedBadge}
-          <div class="dictation-missed-list">📕 未掌握（已自动记入错词本）：${missedLabels}</div>
+          <strong>📊 关底默写验收：一次独立通过 ${passed} / ${total} 词${hintOnlyStill.length > 0 ? ` · 半掌握 ${hintOnlyStill.length} 词` : ''}</strong>${clearedBadge}
+          ${detailLines}
         </div>
         <div class="dictation-bar-actions">
           <button class="btn-comic-primary small" id="btn-retest-missed">🔁 立刻复默这 ${missedIds.length} 词</button>
@@ -1308,21 +1653,25 @@ function renderVictory(restartEyeCare = false): void {
   for (const w of sortedVictoryWords) {
     const p = wordEngine.getProgress(w.id);
     const wasOriginallyMissed = origMissedIds.includes(w.id);
-    const status = p.needsDictation
-      ? '📕 待默写（已入错词本）'
-      : wasOriginallyMissed
-        ? '✅ 已复默清零'
-        : p.dictationPasses && p.dictationPasses > 0
-          ? '✅ 一次默过'
-          : p.masteredCount > 0
-            ? '🏆 MASTERED'
-            : `⭐ Lv.${p.stage}/4`;
+    const wasHintOnly = p.needsDictation && origHintOnlySet.has(w.id);
+    const status = wasHintOnly
+      ? '🟡 半掌握（用了提示）'
+      : p.needsDictation
+        ? '🔴 待默写（已入错词本）'
+        : wasOriginallyMissed
+          ? '✅ 已复默清零'
+          : p.dictationPasses && p.dictationPasses > 0
+            ? '✅ 一次默过'
+            : p.masteredCount > 0
+              ? '🏆 MASTERED'
+              : `⭐ Lv.${p.stage}/4`;
+    const badgeCls = wasHintOnly ? 'amber' : p.needsDictation ? 'rose' : '';
     const btn = document.createElement('button');
     btn.className = p.needsDictation ? 'wb-card needs-practice' : 'wb-card';
     btn.innerHTML = `
       <img class="wb-thumb" src="${w.imageUrl}" alt="${w.en}" />
       <div>
-        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage ${p.needsDictation ? 'rose' : ''}">${status}</span></div>
+        <div><span class="wb-en">🔊 ${w.en} · ${w.zh}</span><span class="wb-stage ${badgeCls}">${status}</span></div>
         <div class="wb-clue">${w.syllables} · ${w.simpleClue}</div>
         <div class="wb-ex">“${w.exampleSentence}” (${w.exampleZh})</div>
       </div>
@@ -1503,8 +1852,8 @@ btnCrossReview.addEventListener('click', () => {
 document.getElementById('btn-flight-skip')!.addEventListener('click', () => finishFlightToVictory());
 btnVictoryAgain.addEventListener('click', () => {
   if (eyeLockLeft > 0 || btnVictoryAgain.disabled) return;
-  const curUnit = world?.state.unitId || selectedUnitId;
-  const curLv = world?.state.levelId || selectedLevelId;
+  const curUnit = activeEngine === 'escape3d' ? world?.state.unitId || selectedUnitId : selectedUnitId;
+  const curLv = activeEngine === 'escape3d' ? world?.state.levelId || selectedLevelId : selectedLevelId;
   const unitDef = getUnitDef(curUnit);
   const lvIdx = unitDef.levels.findIndex((l) => l.id === curLv);
   if (lvIdx >= 0 && lvIdx + 1 < unitDef.levels.length) {
@@ -1582,10 +1931,14 @@ document.getElementById('btn-busted-word')!.addEventListener('click', () => {
 // Utility Controls
 const btnMute = document.getElementById('btn-mute')!;
 const btnTitleMute = document.getElementById('btn-title-mute')!;
+const btnPvzMute = document.getElementById('btn-pvz-mute')!;
+const btnRogueMute = document.getElementById('btn-rogue-mute')!;
 function syncMuteButtons(): void {
   const icon = sfx.muted ? '🔇' : '🔊';
   btnMute.textContent = icon;
   btnTitleMute.textContent = icon;
+  btnPvzMute.textContent = icon;
+  btnRogueMute.textContent = icon;
 }
 function toggleMute(): void {
   sfx.muted = !sfx.muted;
@@ -1595,7 +1948,29 @@ function toggleMute(): void {
 }
 btnMute.addEventListener('click', toggleMute);
 btnTitleMute.addEventListener('click', toggleMute);
+btnPvzMute.addEventListener('click', toggleMute);
+btnRogueMute.addEventListener('click', toggleMute);
 syncMuteButtons();
+
+// PVZ & Roguelike HUD Controls
+btnPvzShovel.addEventListener('click', () => pvzEngine?.toggleShovel());
+btnPvzSunBoost.addEventListener('click', () => pvzEngine?.triggerSunBoost());
+btnPvzPlantFood.addEventListener('click', () => pvzEngine?.togglePlantFoodTargeting());
+btnPvzShield.addEventListener('click', () => pvzEngine?.triggerShieldBreak());
+document.getElementById('btn-pvz-home')!.addEventListener('click', () => returnToTitle());
+
+btnRogueNova.addEventListener('click', () => rogueEngine?.triggerNovaBlast());
+document.getElementById('btn-rogue-home')!.addEventListener('click', () => returnToTitle());
+document.getElementById('btn-rogue-take-all')!.addEventListener('click', () => rogueEngine?.triggerTakeAllUpgrades());
+document.getElementById('btn-rogue-reroll')!.addEventListener('click', () => rogueEngine?.triggerRerollEpicUpgrades());
+
+document.getElementById('btn-arcade-revive-go')!.addEventListener('click', () => {
+  if (activeEngine === 'pvz') pvzEngine?.triggerReviveWordCheck();
+  else if (activeEngine === 'roguelike') rogueEngine?.triggerReviveWordCheck();
+});
+document.getElementById('btn-arcade-revive-home')!.addEventListener('click', () => returnToTitle());
+document.getElementById('btn-arcade-exam-resume')!.addEventListener('click', () => launchArcadeFinalExam());
+document.getElementById('btn-arcade-exam-home')!.addEventListener('click', () => returnToTitle());
 document.getElementById('btn-qr')!.addEventListener('click', () => qrPopover.classList.toggle('hidden'));
 document.getElementById('btn-title-qr')!.addEventListener('click', () => titleQrPopover.classList.toggle('hidden'));
 btnTitleLan.addEventListener('click', () => setQrNetMode('lan'));

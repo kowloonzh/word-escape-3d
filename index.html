@@ -15,6 +15,113 @@
     <div id="app">
       <!-- 3D Three.js Canvas Mount -->
       <div id="world-mount"></div>
+      <!-- 2D Arcade Canvas Mount (PVZ Tower Defense & Rampage Roguelike) -->
+      <div id="arcade-mount" class="hidden"></div>
+
+      <!-- PVZ TOWER DEFENSE HUD -->
+      <div id="pvz-hud" class="arcade-hud pvz-hud hidden">
+        <div class="pvz-topbar">
+          <div class="pvz-sun-box" title="Sunshine">
+            <span class="pvz-sun-icon">☀️</span>
+            <strong id="pvz-sun-val">150</strong>
+          </div>
+          <div class="pvz-cards" id="pvz-cards"></div>
+          <button class="pvz-tool-btn" id="btn-pvz-shovel" title="铲除植物">⛏️ 铲子</button>
+          <div class="pvz-boost-group">
+            <button class="boost-pill green" id="btn-pvz-sun-boost">☀️ 免费+200阳光</button>
+            <button class="boost-pill gold" id="btn-pvz-plantfood">⚡ 能量豆大招</button>
+            <button class="boost-pill cyan hidden" id="btn-pvz-shield">🛡️ 闪电破盾!</button>
+          </div>
+          <div class="pvz-right-group">
+            <div class="pvz-wave-box">
+              <span id="pvz-wave-text">Wave 1/3</span>
+              <div class="pvz-wave-track"><div class="pvz-wave-fill" id="pvz-wave-fill" style="width: 0%"></div></div>
+            </div>
+            <button class="icon-btn" id="btn-pvz-mute" title="Sound">🔊</button>
+            <button class="icon-btn" id="btn-pvz-home" title="Home">🏠</button>
+          </div>
+        </div>
+        <div class="arcade-banner hidden" id="pvz-banner"></div>
+        <div class="arcade-toast hidden" id="pvz-toast"></div>
+      </div>
+
+      <!-- RAMPAGE ROGUELIKE (狂暴大冲关) HUD -->
+      <div id="rogue-hud" class="arcade-hud rogue-hud hidden">
+        <div class="rogue-xp-bar">
+          <div class="rogue-xp-fill" id="rogue-xp-fill" style="width: 0%"></div>
+          <span class="rogue-lv-badge" id="rogue-lv-badge">LV.1 · 0 / 22 XP</span>
+        </div>
+        <div class="rogue-topbar">
+          <div class="rogue-left-group">
+            <div class="rogue-hero-pill" id="rogue-hero-pill">🐒 齐天大圣</div>
+            <div class="rogue-hp-wrap">
+              <span>❤️</span>
+              <div class="rogue-hp-track">
+                <div class="rogue-hp-fill" id="rogue-hp-fill" style="width: 100%"></div>
+                <span class="rogue-hp-text" id="rogue-hp-text">120 / 120</span>
+              </div>
+            </div>
+            <div class="rogue-stat-pill" id="rogue-kills-pill">💥 0 击杀</div>
+            <div class="rogue-stat-pill" id="rogue-timer-pill">⏱️ 00:00 · Boss 01:35</div>
+          </div>
+          <div class="rogue-right-group">
+            <button class="boost-pill cyan" id="btn-rogue-nova">💥 清屏核爆 [Space]</button>
+            <button class="icon-btn" id="btn-rogue-mute" title="Sound">🔊</button>
+            <button class="icon-btn" id="btn-rogue-home" title="Home">🏠</button>
+          </div>
+        </div>
+        <div class="rogue-boss-bar hidden" id="rogue-boss-bar">
+          <div class="rogue-boss-name" id="rogue-boss-name">👑 BOSS</div>
+          <div class="rogue-boss-track"><div class="rogue-boss-fill" id="rogue-boss-fill" style="width: 100%"></div></div>
+        </div>
+        <div class="arcade-banner hidden" id="rogue-banner"></div>
+        <div class="rogue-skills-row" id="rogue-skills-row"></div>
+      </div>
+
+      <!-- ROGUELIKE LEVEL-UP 3-CHOICE MODAL ("Take All 3" / "Reroll Epic" = Learn English!) -->
+      <div class="overlay arcade-overlay hidden" id="screen-rogue-levelup">
+        <div class="rogue-lu-modal">
+          <div class="rogue-lu-head">
+            <span class="badge gold">🎉 LEVEL UP! 战局已暂停</span>
+            <h2 id="rogue-lu-title">升级三选一！选一个免费技能，或答 1 词全都要！</h2>
+          </div>
+          <div class="rogue-lu-cards" id="rogue-lu-cards"></div>
+          <div class="rogue-lu-boost-row">
+            <button class="btn-comic-primary rogue-take-all-btn" id="btn-rogue-take-all">
+              🌟 全都要！TAKE ALL 3 (答 1 词免费全拿!)
+            </button>
+            <button class="btn-comic-secondary small" id="btn-rogue-reroll">
+              🎲 刷新传说金卡 (答 1 词)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ARCADE REVIVE MODAL (PVZ & Roguelike — Zero Ads, 1-Word Revive!) -->
+      <div class="overlay arcade-overlay hidden" id="screen-arcade-revive">
+        <div class="busted-modal">
+          <div class="busted-icon" id="arcade-revive-icon">🚜</div>
+          <h2 id="arcade-revive-title">防线告急！</h2>
+          <p id="arcade-revive-desc">答对 1 道英语单词，立刻满血复活并击退全部敌人！</p>
+          <div class="busted-btns">
+            <button class="btn-comic-primary" id="btn-arcade-revive-go">⚡ 答 1 词免费满血复活！</button>
+            <button class="btn-comic-secondary small" id="btn-arcade-revive-home">🏠 返回首页</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ARCADE EXAM RESUME MODAL (Safety net if kid closes Final Dictation Exam early) -->
+      <div class="overlay arcade-overlay hidden" id="screen-arcade-exam-ready">
+        <div class="busted-modal">
+          <div class="busted-icon">🏆</div>
+          <h2>战斗通关啦！还差最后一步：默写验收</h2>
+          <p>独立默写完本课单词就能领取胜利勋章并记录错词本！</p>
+          <div class="busted-btns">
+            <button class="btn-comic-primary" id="btn-arcade-exam-resume">✍️ 开始关底默写验收 →</button>
+            <button class="btn-comic-secondary small" id="btn-arcade-exam-home">🏠 返回首页</button>
+          </div>
+        </div>
+      </div>
 
       <!-- IN-GAME 3D HUD (Zero Real Ads — Every Boost = 4-Stage English Learning!) -->
       <div id="hud-layer" class="hidden">
@@ -133,7 +240,7 @@
         <div class="title-layout single-screen">
           <div class="title-hero">
             <div class="tag-row">
-              <span class="badge cyan">北京版小学英语 · 3D 密室探险</span>
+              <span class="badge cyan" id="title-engine-badge">北京版小学英语 · 三大王牌玩法</span>
               <span class="badge gold" id="title-unit-badge">GRADE 5 · UNIT 5 CHENGDU</span>
               <span class="badge green">NO ADS · LEARN ENGLISH TO POWER UP!</span>
             </div>
@@ -168,7 +275,7 @@
               <button class="btn-comic-primary" id="btn-start">▶ START LEVEL 1 · LESSON 15</button>
               <button class="btn-comic-secondary" id="btn-word-book">📖 UNIT 5 WORD BOOK (26)</button>
             </div>
-            <div class="title-controls-grid">
+            <div class="title-controls-grid" id="title-controls-grid">
               <span class="ctrl-pill"><code>WASD</code> Walk</span>
               <span class="ctrl-pill"><code>Drag / Q-E</code> Look</span>
               <span class="ctrl-pill"><code>F / Click</code> Dig & Read</span>

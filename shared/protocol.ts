@@ -10,7 +10,16 @@ export type BoostRewardType =
   | 'distract_guard'
   | 'clue_verify'
   | 'final_escape'
-  | 'dictation_review';
+  | 'dictation_review'
+  | 'pvz_sun'
+  | 'pvz_plantfood'
+  | 'pvz_shield'
+  | 'pvz_revive'
+  | 'rogue_take_all'
+  | 'rogue_reroll'
+  | 'rogue_chest'
+  | 'rogue_nova'
+  | 'rogue_revive';
 
 export type GameScreen = 'title' | 'playing' | 'word_boost' | 'shop' | 'clue' | 'busted' | 'victory';
 

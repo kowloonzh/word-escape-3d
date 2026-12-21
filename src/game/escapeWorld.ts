@@ -3126,10 +3126,18 @@ export class EscapeWorld3D {
     this.callbacks.onStateChange({ ...this.state, verifiedClues: [...this.state.verifiedClues] });
   }
 
+  private suspended = false;
+
+  public setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    if (!suspended) this.clock.getDelta();
+  }
+
   // ==================== MAIN 60FPS LOOP ====================
   private loop = (): void => {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (this.suspended) return;
     const dt = Math.min(0.05, this.clock.getDelta());
 
     if (this.toastTimer > 0) {

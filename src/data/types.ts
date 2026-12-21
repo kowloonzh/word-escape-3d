@@ -25,6 +25,9 @@ export type LevelId = 1 | 2 | 3 | 4;
  */
 export type GameplayMode = 'tunnel' | 'console' | 'targets' | 'lanterns' | 'sorting' | 'sports' | 'crystals' | 'portal';
 
+/** Three flagship gameplay engines shared across all textbook units */
+export type GameEngineType = 'escape3d' | 'pvz' | 'roguelike';
+
 export interface ToolDef {
   level: number;
   name: string;
@@ -150,6 +153,7 @@ export interface CurriculumUnitDef {
   badgeText: string;
   emoji: string;
   mode: GameplayMode;
+  gameEngine?: GameEngineType;
   /** True for textbook Revision units (e.g. Unit 4 & Unit 8) that dynamically test weak/mistake words from earlier units */
   isRevision?: boolean;
   /** Earlier units reviewed by this revision unit */
